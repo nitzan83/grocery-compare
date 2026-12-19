@@ -8,8 +8,9 @@ const heebo = Heebo({
 });
 
 export const metadata: Metadata = {
-  title: "השוואת סל קניות אונליין",
-  description: "השוואת מחירי משלוחי סופר בישראל לפי קבצי שקיפות המחירים הרשמיים.",
+  title: "השוואת סל קניות",
+  description:
+    "השוואת מחירי משלוחי סופר אונליין לפי קבצי שקיפות המחירים, והשוואת סניפים פיזיים לפי CHP.",
 };
 
 export default function RootLayout({

@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ChpPanel from "@/components/ChpPanel";
+import type { ChpAddress } from "@/lib/chp/types";
 
 type BasketItem = { barcode: string; qty: number; name?: string };
 
@@ -83,6 +85,16 @@ function parseBasketParam(raw: string | null): BasketItem[] {
 
 function serializeBasket(items: BasketItem[]): string {
   return items.map((item) => `${item.barcode}:${item.qty}`).join(",");
+}
+
+type CompareTab = "online" | "chp";
+
+function parseAddressParam(params: URLSearchParams): ChpAddress | null {
+  const label = params.get("addr")?.trim() ?? "";
+  const cityId = params.get("city")?.trim() ?? "";
+  const streetId = params.get("street")?.trim() ?? "";
+  if (!label || !/^\d+$/.test(cityId) || !/^\d+$/.test(streetId)) return null;
+  return { label, cityId, streetId };
 }
 
 function StoreCard({
@@ -209,6 +221,8 @@ export default function GroceryApp() {
   const [comparison, setComparison] = useState<StoreComparison[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
+  const [tab, setTab] = useState<CompareTab>("online");
+  const [chpAddress, setChpAddress] = useState<ChpAddress | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -223,6 +237,8 @@ export default function GroceryApp() {
         /* ignore */
       }
     }
+    if (params.get("tab") === "chp") setTab("chp");
+    setChpAddress(parseAddressParam(params));
     setHydrated(true);
     fetch("/api/status")
       .then((res) => res.json())
@@ -233,12 +249,17 @@ export default function GroceryApp() {
   useEffect(() => {
     if (!hydrated) return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(basket));
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams();
     if (basket.length > 0) params.set("b", serializeBasket(basket));
-    else params.delete("b");
+    if (tab === "chp") params.set("tab", "chp");
+    if (chpAddress) {
+      params.set("addr", chpAddress.label);
+      params.set("city", chpAddress.cityId);
+      params.set("street", chpAddress.streetId);
+    }
     const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}`;
     window.history.replaceState(null, "", next);
-  }, [basket, hydrated]);
+  }, [basket, hydrated, tab, chpAddress]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -335,9 +356,13 @@ export default function GroceryApp() {
           <div>
             <p className="text-sm text-[var(--muted)]">Grocery Compare</p>
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-              השוואת סל קניות אונליין
+              השוואת סל קניות
             </h1>
-            <p className="mt-1 text-sm text-[var(--muted)]">עודכן לאחרונה: {freshness}</p>
+            <p className="mt-1 text-sm text-[var(--muted)]">
+              {tab === "online"
+                ? `משלוח אונליין · עודכן לאחרונה: ${freshness}`
+                : "סניפים פיזיים לפי CHP · ללא דמי משלוח"}
+            </p>
           </div>
           <button
             type="button"
@@ -475,50 +500,91 @@ export default function GroceryApp() {
       </section>
 
       <section>
-        <h2 className="mb-3 text-lg font-semibold">השוואת רשתות</h2>
-        {compareError && <p className="mb-3 text-sm text-[var(--warn)]">{compareError}</p>}
-        {basket.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">ההשוואה תופיע אחרי הוספת מוצרים לסל.</p>
-        ) : (
-          <div className="grid gap-3">
-            {liveComparison.map((store) => (
-              <StoreCard
-                key={store.storeId}
-                store={store}
-                expanded={expanded === store.storeId}
-                onToggle={() =>
-                  setExpanded((current) => (current === store.storeId ? null : store.storeId))
-                }
-              />
-            ))}
-            {lockedComparison.length > 0 && (
-              <details className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
-                <summary className="cursor-pointer text-sm font-medium text-[var(--muted)]">
-                  רשתות נוספות ללא נתונים זמינים כרגע ({lockedComparison.length})
-                </summary>
-                <div className="mt-3 grid gap-3">
-                  {lockedComparison.map((store) => (
-                    <StoreCard
-                      key={store.storeId}
-                      store={store}
-                      expanded={expanded === store.storeId}
-                      onToggle={() =>
-                        setExpanded((current) =>
-                          current === store.storeId ? null : store.storeId,
-                        )
-                      }
-                    />
-                  ))}
-                </div>
-              </details>
-            )}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">השוואת מחירים</h2>
+          <div
+            role="tablist"
+            aria-label="סוג השוואה"
+            className="inline-flex rounded-full border border-[var(--line)] bg-[var(--card)] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "online"}
+              data-tab="online"
+              onClick={() => setTab("online")}
+              className={`rounded-full px-4 py-1.5 text-sm font-medium ${
+                tab === "online" ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"
+              }`}
+            >
+              משלוח אונליין
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "chp"}
+              data-tab="chp"
+              onClick={() => setTab("chp")}
+              className={`rounded-full px-4 py-1.5 text-sm font-medium ${
+                tab === "chp" ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"
+              }`}
+            >
+              סניפים פיזיים (CHP)
+            </button>
           </div>
+        </div>
+
+        {tab === "online" ? (
+          <>
+            <h3 className="mb-3 text-base font-semibold">השוואת רשתות</h3>
+            {compareError && <p className="mb-3 text-sm text-[var(--warn)]">{compareError}</p>}
+            {basket.length === 0 ? (
+              <p className="text-sm text-[var(--muted)]">ההשוואה תופיע אחרי הוספת מוצרים לסל.</p>
+            ) : (
+              <div className="grid gap-3">
+                {liveComparison.map((store) => (
+                  <StoreCard
+                    key={store.storeId}
+                    store={store}
+                    expanded={expanded === store.storeId}
+                    onToggle={() =>
+                      setExpanded((current) => (current === store.storeId ? null : store.storeId))
+                    }
+                  />
+                ))}
+                {lockedComparison.length > 0 && (
+                  <details className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
+                    <summary className="cursor-pointer text-sm font-medium text-[var(--muted)]">
+                      רשתות נוספות ללא נתונים זמינים כרגע ({lockedComparison.length})
+                    </summary>
+                    <div className="mt-3 grid gap-3">
+                      {lockedComparison.map((store) => (
+                        <StoreCard
+                          key={store.storeId}
+                          store={store}
+                          expanded={expanded === store.storeId}
+                          onToggle={() =>
+                            setExpanded((current) =>
+                              current === store.storeId ? null : store.storeId,
+                            )
+                          }
+                        />
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <ChpPanel basket={namedBasket} address={chpAddress} onAddressChange={setChpAddress} />
         )}
       </section>
 
       <footer className="mt-8 pb-6 text-xs text-[var(--muted)]">
-        המחירים נלקחים מקבצי שקיפות המחירים הרשמיים של הרשתות. אין כאן הזמנה או תשלום. דמי משלוח
-        מסומנים כמאומתים רק כשאומתו מול אתר הרשת.
+        מחירי משלוח אונליין נלקחים מקבצי שקיפות המחירים הרשמיים של הרשתות. מחירי סניפים פיזיים
+        נלקחים מ-CHP ומוצגים ללא דמי משלוח. אין כאן הזמנה או תשלום. דמי משלוח מסומנים כמאומתים רק
+        כשאומתו מול אתר הרשת.
       </footer>
     </div>
   );
