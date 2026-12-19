@@ -2,9 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ChpPanel from "@/components/ChpPanel";
+import ProductImage from "@/components/ProductImage";
+import {
+  addBasketItem,
+  basketProductCount,
+  basketQty,
+  changeBasketQty,
+  type BasketItem,
+} from "@/lib/basket";
 import type { ChpAddress } from "@/lib/chp/types";
-
-type BasketItem = { barcode: string; qty: number; name?: string };
 
 type SearchHit = {
   barcode: string;
@@ -87,6 +93,10 @@ function serializeBasket(items: BasketItem[]): string {
   return items.map((item) => `${item.barcode}:${item.qty}`).join(",");
 }
 
+function scrollToId(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 type CompareTab = "online" | "chp";
 
 function parseAddressParam(params: URLSearchParams): ChpAddress | null {
@@ -95,6 +105,43 @@ function parseAddressParam(params: URLSearchParams): ChpAddress | null {
   const streetId = params.get("street")?.trim() ?? "";
   if (!label || !/^\d+$/.test(cityId) || !/^\d+$/.test(streetId)) return null;
   return { label, cityId, streetId };
+}
+
+function QtyStepper({
+  qty,
+  onDecrement,
+  onIncrement,
+}: {
+  qty: number;
+  onDecrement: () => void;
+  onIncrement: () => void;
+}) {
+  return (
+    <div
+      data-qty-stepper
+      className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--accent)] bg-white px-1 py-0.5"
+    >
+      <button
+        type="button"
+        aria-label="הפחתה"
+        onClick={onDecrement}
+        className="h-8 w-8 rounded-full text-lg leading-none text-[var(--accent)]"
+      >
+        −
+      </button>
+      <span data-qty-value className="w-6 text-center text-sm font-semibold">
+        {qty}
+      </span>
+      <button
+        type="button"
+        aria-label="הוספה"
+        onClick={onIncrement}
+        className="h-8 w-8 rounded-full text-lg leading-none text-[var(--accent)]"
+      >
+        +
+      </button>
+    </div>
+  );
 }
 
 function StoreCard({
@@ -223,6 +270,7 @@ export default function GroceryApp() {
   const [compareError, setCompareError] = useState<string | null>(null);
   const [tab, setTab] = useState<CompareTab>("online");
   const [chpAddress, setChpAddress] = useState<ChpAddress | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -304,26 +352,24 @@ export default function GroceryApp() {
     return () => window.clearTimeout(handle);
   }, [query]);
 
+  useEffect(() => {
+    if (!toast) return;
+    const handle = window.setTimeout(() => setToast(null), 2200);
+    return () => window.clearTimeout(handle);
+  }, [toast]);
+
   const addItem = useCallback((hit: { barcode: string; name?: string }) => {
-    setBasket((prev) => {
-      const existing = prev.find((item) => item.barcode === hit.barcode);
-      if (existing) {
-        return prev.map((item) =>
-          item.barcode === hit.barcode ? { ...item, qty: item.qty + 1, name: hit.name ?? item.name } : item,
-        );
-      }
-      return [...prev, { barcode: hit.barcode, qty: 1, name: hit.name }];
-    });
+    setBasket((prev) => addBasketItem(prev, hit));
+    if (hit.name) setToast(`נוסף לסל: ${hit.name}`);
   }, []);
 
   const changeQty = (barcode: string, delta: number) => {
-    setBasket((prev) =>
-      prev
-        .map((item) =>
-          item.barcode === barcode ? { ...item, qty: item.qty + delta } : item,
-        )
-        .filter((item) => item.qty > 0),
-    );
+    setBasket((prev) => changeBasketQty(prev, barcode, delta));
+  };
+
+  const clearSearch = () => {
+    setQuery("");
+    setHits([]);
   };
 
   const loadSample = async () => {
@@ -348,10 +394,11 @@ export default function GroceryApp() {
 
   const liveComparison = comparison.filter((store) => store.available);
   const lockedComparison = comparison.filter((store) => !store.available);
+  const productCount = basketProductCount(basket);
 
   return (
     <div className="mx-auto min-h-screen max-w-6xl px-4 py-4 sm:px-6">
-      <header className="mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-sm">
+      <header className="sticky top-0 z-20 mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-sm text-[var(--muted)]">Grocery Compare</p>
@@ -364,14 +411,46 @@ export default function GroceryApp() {
                 : "סניפים פיזיים לפי CHP · ללא דמי משלוח"}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setStatusOpen((open) => !open)}
-            className="rounded-full border border-[var(--line)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm font-medium text-[var(--accent)]"
-          >
-            כיסוי רשתות: {syncedCount}/{status?.stores.length ?? 10}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-basket-count
+              onClick={() => {
+                if (productCount > 0) scrollToId("basket");
+              }}
+              className="rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm font-semibold text-[var(--accent)]"
+            >
+              בסל: {productCount} מוצרים
+            </button>
+            {productCount > 0 && (
+              <button
+                type="button"
+                data-jump-comparison
+                onClick={() => scrollToId("comparison")}
+                className="rounded-full border border-[var(--line)] bg-white px-3 py-1.5 text-sm font-medium"
+              >
+                להשוואה
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setStatusOpen((open) => !open)}
+              className="rounded-full border border-[var(--line)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm font-medium text-[var(--accent)]"
+            >
+              כיסוי רשתות: {syncedCount}/{status?.stores.length ?? 10}
+            </button>
+          </div>
         </div>
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-toast
+            className="toast-in mt-3 rounded-full bg-[var(--accent)] px-4 py-2 text-center text-sm font-medium text-white"
+          >
+            {toast}
+          </div>
+        )}
         {statusOpen && status && (
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
             {status.stores.map((store) => (
@@ -398,13 +477,27 @@ export default function GroceryApp() {
         <label className="mb-2 block text-sm font-medium" htmlFor="search">
           חיפוש מוצר לפי שם, יצרן או ברקוד
         </label>
-        <input
-          id="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="לדוגמה: חלב תנובה או 729000"
-          className="w-full rounded-xl border border-[var(--line)] bg-white px-3 py-3 outline-none ring-[var(--accent)] focus:ring-2"
-        />
+        <div className="relative">
+          <input
+            id="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="לדוגמה: חלב תנובה או 729000"
+            className="w-full rounded-xl border border-[var(--line)] bg-white py-3 pe-12 ps-3 outline-none ring-[var(--accent)] focus:ring-2"
+            autoComplete="off"
+          />
+          {query.length > 0 && (
+            <button
+              type="button"
+              data-clear-search
+              aria-label="נקה"
+              onClick={clearSearch}
+              className="absolute end-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-lg text-[var(--muted)] hover:bg-[var(--accent-soft)]"
+            >
+              ×
+            </button>
+          )}
+        </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
@@ -425,30 +518,60 @@ export default function GroceryApp() {
         </div>
         {searching && <p className="mt-3 text-sm text-[var(--muted)]">מחפש...</p>}
         {hits.length > 0 && (
-          <ul className="mt-3 divide-y divide-[var(--line)] overflow-hidden rounded-xl border border-[var(--line)] bg-white">
-            {hits.map((hit) => (
-              <li key={hit.barcode} className="flex items-center justify-between gap-3 px-3 py-3">
-                <div>
-                  <p className="font-medium">{hit.name}</p>
-                  <p className="text-xs text-[var(--muted)]">
-                    {hit.manufacturer || "יצרן לא צוין"} · {hit.unitDisplay || "יחידה לא צוינה"} ·{" "}
-                    {hit.chainCount} רשתות · מ־{ils(hit.lowestPrice)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => addItem(hit)}
-                  className="shrink-0 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-sm font-medium text-[var(--accent)]"
+          <ul
+            data-search-results
+            className="mt-3 max-h-[420px] overflow-y-auto divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-white"
+          >
+            {hits.map((hit) => {
+              const qty = basketQty(basket, hit.barcode);
+              const inBasket = qty > 0;
+              return (
+                <li
+                  key={hit.barcode}
+                  data-search-hit={hit.barcode}
+                  data-in-basket={inBasket ? "true" : "false"}
+                  className={`flex items-center gap-3 px-3 py-3 ${
+                    inBasket ? "bg-[var(--accent-soft)]" : ""
+                  }`}
                 >
-                  הוספה
-                </button>
-              </li>
-            ))}
+                  <ProductImage barcode={hit.barcode} name={hit.name} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{hit.name}</p>
+                    <p className="text-xs text-[var(--muted)]">
+                      {hit.manufacturer || "יצרן לא צוין"} · {hit.unitDisplay || "יחידה לא צוינה"} ·{" "}
+                      {hit.chainCount} רשתות · מ־{ils(hit.lowestPrice)}
+                    </p>
+                    {inBasket && (
+                      <p className="mt-0.5 text-xs font-semibold text-[var(--accent)]">בסל</p>
+                    )}
+                  </div>
+                  {inBasket ? (
+                    <QtyStepper
+                      qty={qty}
+                      onDecrement={() => changeQty(hit.barcode, -1)}
+                      onIncrement={() => changeQty(hit.barcode, 1)}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      data-add-to-basket={hit.barcode}
+                      onClick={() => addItem(hit)}
+                      className="shrink-0 rounded-full bg-[var(--accent)] px-3 py-2 text-sm font-semibold text-white"
+                    >
+                      הוספה לסל
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
 
-      <section className="mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
+      <section
+        id="basket"
+        className="mb-5 scroll-mt-28 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4"
+      >
         <h2 className="mb-3 text-lg font-semibold">הסל שלי</h2>
         {namedBasket.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">
@@ -459,30 +582,22 @@ export default function GroceryApp() {
             {namedBasket.map((item) => (
               <li
                 key={item.barcode}
+                data-basket-item={item.barcode}
                 className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-white px-3 py-2"
               >
-                <div>
-                  <p className="font-medium">{item.name}</p>
-                  <p className="text-xs text-[var(--muted)]">{item.barcode}</p>
+                <div className="flex min-w-0 items-center gap-3">
+                  <ProductImage barcode={item.barcode} name={item.name} size="md" />
+                  <div className="min-w-0">
+                    <p className="font-medium">{item.name}</p>
+                    <p className="text-xs text-[var(--muted)]">{item.barcode}</p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="הפחתה"
-                    onClick={() => changeQty(item.barcode, -1)}
-                    className="h-8 w-8 rounded-full border border-[var(--line)]"
-                  >
-                    −
-                  </button>
-                  <span className="w-6 text-center">{item.qty}</span>
-                  <button
-                    type="button"
-                    aria-label="הוספה"
-                    onClick={() => changeQty(item.barcode, 1)}
-                    className="h-8 w-8 rounded-full border border-[var(--line)]"
-                  >
-                    +
-                  </button>
+                  <QtyStepper
+                    qty={item.qty}
+                    onDecrement={() => changeQty(item.barcode, -1)}
+                    onIncrement={() => changeQty(item.barcode, 1)}
+                  />
                   <button
                     type="button"
                     onClick={() =>
@@ -499,7 +614,7 @@ export default function GroceryApp() {
         )}
       </section>
 
-      <section>
+      <section id="comparison" className="scroll-mt-28">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">השוואת מחירים</h2>
           <div
@@ -586,6 +701,7 @@ export default function GroceryApp() {
         נלקחים מ-CHP ומוצגים ללא דמי משלוח. אין כאן הזמנה או תשלום. דמי משלוח מסומנים כמאומתים רק
         כשאומתו מול אתר הרשת.
       </footer>
+
     </div>
   );
 }
