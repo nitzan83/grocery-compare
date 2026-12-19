@@ -3,6 +3,7 @@ import { STORES, type StoreDefinition } from "./stores";
 import { parseHebrewUnit, unitPriceLabel, roundMoney } from "./units";
 import { priceLine, type PromoRule } from "./pricing";
 import type { CompactPromo } from "./catalog-types";
+import { isBelowMinOrder } from "./min-order";
 
 export type BasketItemInput = { barcode: string; qty: number };
 
@@ -128,8 +129,7 @@ export function compareBasket(items: BasketItemInput[]): {
         : available && coverage > 0
           ? itemsSubtotal
           : null;
-    const belowMinOrder =
-      store.minOrder != null && itemsSubtotal > 0 && itemsSubtotal < store.minOrder;
+    const belowMinOrder = isBelowMinOrder(store.minOrder, itemsSubtotal);
 
     return {
       storeId: store.id,

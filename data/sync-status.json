@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-19T15:41:03.559Z",
+  "syncedAt": "2026-12-19T16:11:10.973Z",
   "stores": [
     {
       "storeId": "shufersal",
@@ -12,7 +12,7 @@
       "promoFile": "PromoFull7290027600007-002-413-20261219-034000.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     },
     {
       "storeId": "rami-levy",
@@ -25,46 +25,46 @@
       "promoFile": "promofull7290058140886-039-202612190532.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     },
     {
       "storeId": "mahsanei-hashuk",
       "nameHe": "מחסני השוק אונליין",
-      "ok": false,
-      "branchId": null,
-      "itemCount": 0,
-      "promoCount": 0,
-      "priceFile": null,
-      "promoFile": null,
-      "error": "Request failed for https://laibcatalog.co.il/webapi/api/getfiles?edi=7290661400001: fetch failed (Connect Timeout Error (attempted address: laibcatalog.co.il:443, timeout: 10000ms))",
-      "httpStatus": null,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "ok": true,
+      "branchId": "97",
+      "itemCount": 12365,
+      "promoCount": 5862,
+      "priceFile": "mahsanei-hashuk-97-pricefull.xml.gz",
+      "promoFile": "mahsanei-hashuk-97-promofull.xml.gz",
+      "error": null,
+      "httpStatus": 200,
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     },
     {
       "storeId": "carrefour",
       "nameHe": "קרפור אונליין",
-      "ok": false,
-      "branchId": null,
-      "itemCount": 0,
-      "promoCount": 0,
-      "priceFile": null,
-      "promoFile": null,
-      "error": "Request failed for https://prices.carrefour.co.il/: fetch failed (Connect Timeout Error (attempted address: prices.carrefour.co.il:443, timeout: 10000ms))",
-      "httpStatus": null,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "ok": true,
+      "branchId": "471",
+      "itemCount": 9775,
+      "promoCount": 1670,
+      "priceFile": "carrefour-471-pricefull.xml.gz",
+      "promoFile": "carrefour-471-promofull.xml.gz",
+      "error": null,
+      "httpStatus": 200,
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     },
     {
       "storeId": "victory",
       "nameHe": "ויקטורי אונליין",
-      "ok": false,
-      "branchId": null,
-      "itemCount": 0,
-      "promoCount": 0,
-      "priceFile": null,
-      "promoFile": null,
-      "error": "Request failed for https://laibcatalog.co.il/webapi/api/getfiles?edi=7290696200003: fetch failed (Connect Timeout Error (attempted address: laibcatalog.co.il:443, timeout: 10000ms))",
-      "httpStatus": null,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "ok": true,
+      "branchId": "97",
+      "itemCount": 8809,
+      "promoCount": 4116,
+      "priceFile": "victory-97-pricefull.xml.gz",
+      "promoFile": "victory-97-promofull.xml.gz",
+      "error": null,
+      "httpStatus": 200,
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     },
     {
       "storeId": "wolt",
@@ -77,7 +77,7 @@
       "promoFile": "PromoFull7290058249350-000-016-20261219-000022.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     },
     {
       "storeId": "tiv-taam",
@@ -90,20 +90,20 @@
       "promoFile": null,
       "error": "PriceFull unavailable; 123 locked files skipped. Incremental Price files may be unlocked, but a complete online catalog cannot be reconstructed without an unlocked PriceFull.",
       "httpStatus": null,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     },
     {
       "storeId": "hatzi-hinam",
       "nameHe": "חצי חינם אונליין",
-      "ok": false,
-      "branchId": null,
-      "itemCount": 0,
-      "promoCount": 0,
-      "priceFile": null,
-      "promoFile": null,
-      "error": "HTTP 403 for https://shop.hazi-hinam.co.il/Prices",
-      "httpStatus": 403,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "ok": true,
+      "branchId": "103",
+      "itemCount": 10032,
+      "promoCount": 884,
+      "priceFile": "hatzi-hinam-103-pricefull.xml.gz",
+      "promoFile": "hatzi-hinam-103-promofull.xml.gz",
+      "error": null,
+      "httpStatus": 200,
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     },
     {
       "storeId": "keshet",
@@ -116,7 +116,7 @@
       "promoFile": null,
       "error": "PriceFull unavailable; 56 locked files skipped",
       "httpStatus": null,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     },
     {
       "storeId": "yochananof",
@@ -129,7 +129,7 @@
       "promoFile": null,
       "error": "PriceFull unavailable; 120 locked files skipped",
       "httpStatus": null,
-      "syncedAt": "2026-12-19T15:41:03.559Z"
+      "syncedAt": "2026-12-19T16:11:10.973Z"
     }
   ]
 }

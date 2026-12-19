@@ -85,6 +85,117 @@ function serializeBasket(items: BasketItem[]): string {
   return items.map((item) => `${item.barcode}:${item.qty}`).join(",");
 }
 
+function StoreCard({
+  store,
+  expanded,
+  onToggle,
+}: {
+  store: StoreComparison;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <article
+      data-store-id={store.storeId}
+      className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-lg font-semibold">{store.nameHe}</h3>
+            {store.cheapestComplete && (
+              <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs text-white">
+                הכי זול
+              </span>
+            )}
+            {!store.available && (
+              <span className="rounded-full bg-stone-200 px-2 py-0.5 text-xs">
+                אין נתונים חיים
+              </span>
+            )}
+            {store.belowMinOrder && (
+              <span
+                data-min-order-warning={store.storeId}
+                className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-[var(--warn)]"
+              >
+                מתחת למינימום {ils(store.minOrder)}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            {store.coverage}/{store.basketSize} מוצרים נמצאו
+            {store.fullCoverage ? " · כיסוי מלא" : " · כיסוי חלקי"}
+          </p>
+        </div>
+        <div className="text-left">
+          <p className="text-2xl font-bold">{ils(store.total)}</p>
+          {store.savingsVsHighestComplete != null && store.savingsVsHighestComplete > 0 && (
+            <p className="text-sm text-[var(--accent)]">
+              חיסכון {ils(store.savingsVsHighestComplete)} מול הסל המלא היקר
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="mt-3 grid gap-1 text-sm">
+        <p>סכום מוצרים: {ils(store.itemsSubtotal)}</p>
+        <p>
+          דמי משלוח:{" "}
+          {store.deliveryFee == null
+            ? "לא ידוע / תלוי כתובת"
+            : ils(store.deliveryFee)}{" "}
+          <span className="text-[var(--muted)]">({feeLabel(store.deliveryFeeStatus)})</span>
+        </p>
+        {store.belowMinOrder && (
+          <p className="font-medium text-[var(--warn)]">
+            הסל נמוך ממינימום ההזמנה {ils(store.minOrder)} ({feeLabel(store.minOrderStatus)})
+          </p>
+        )}
+      </div>
+      {store.missing.length > 0 && (
+        <p className="mt-2 text-sm text-[var(--warn)]">
+          חסרים: {store.missing.map((item) => item.name).join(", ")}
+        </p>
+      )}
+      <button
+        type="button"
+        className="mt-3 text-sm font-medium text-[var(--accent)]"
+        onClick={onToggle}
+      >
+        {expanded ? "הסתרת פירוט" : "פירוט פריטים"}
+      </button>
+      {expanded && (
+        <ul className="mt-3 space-y-2 text-sm">
+          {store.lines.map((line) => (
+            <li
+              key={line.barcode}
+              className="rounded-xl border border-[var(--line)] bg-white px-3 py-2"
+            >
+              <div className="flex justify-between gap-3">
+                <span>{line.name}</span>
+                <span>{line.found ? ils(line.payableTotal) : "חסר"}</span>
+              </div>
+              {line.found && (
+                <p className="text-xs text-[var(--muted)]">
+                  מחיר רגיל {ils(line.regularUnit)}
+                  {line.promoDescription
+                    ? ` · מבצע: ${line.promoDescription} · אחרי הנחה ${ils(line.payableUnit)}`
+                    : ""}
+                  {line.clubPromoDescription
+                    ? ` · מבצע מועדון (לא חושב): ${line.clubPromoDescription}`
+                    : ""}
+                  {line.unitPrice != null && line.unitPriceLabel
+                    ? ` · ${ils(line.unitPrice)} ${line.unitPriceLabel}`
+                    : ""}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
+  );
+}
+
 export default function GroceryApp() {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -214,6 +325,9 @@ export default function GroceryApp() {
     });
   }, [basket, comparison]);
 
+  const liveComparison = comparison.filter((store) => store.available);
+  const lockedComparison = comparison.filter((store) => !store.available);
+
   return (
     <div className="mx-auto min-h-screen max-w-6xl px-4 py-4 sm:px-6">
       <header className="mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-sm">
@@ -246,7 +360,7 @@ export default function GroceryApp() {
                     {store.ok ? `${store.itemCount.toLocaleString("he-IL")} פריטים` : "לא זמין"}
                   </span>
                 </div>
-                {!store.ok && store.error && (
+                {store.error && (
                   <p className="mt-1 text-xs text-[var(--muted)]">{store.error}</p>
                 )}
               </div>
@@ -367,101 +481,37 @@ export default function GroceryApp() {
           <p className="text-sm text-[var(--muted)]">ההשוואה תופיע אחרי הוספת מוצרים לסל.</p>
         ) : (
           <div className="grid gap-3">
-            {comparison.map((store) => (
-              <article
+            {liveComparison.map((store) => (
+              <StoreCard
                 key={store.storeId}
-                className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-lg font-semibold">{store.nameHe}</h3>
-                      {store.cheapestComplete && (
-                        <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs text-white">
-                          הכי זול
-                        </span>
-                      )}
-                      {!store.available && (
-                        <span className="rounded-full bg-stone-200 px-2 py-0.5 text-xs">
-                          אין נתונים חיים
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 text-sm text-[var(--muted)]">
-                      {store.coverage}/{store.basketSize} מוצרים נמצאו
-                      {store.fullCoverage ? " · כיסוי מלא" : " · כיסוי חלקי"}
-                    </p>
-                  </div>
-                  <div className="text-left">
-                    <p className="text-2xl font-bold">{ils(store.total)}</p>
-                    {store.savingsVsHighestComplete != null && store.savingsVsHighestComplete > 0 && (
-                      <p className="text-sm text-[var(--accent)]">
-                        חיסכון {ils(store.savingsVsHighestComplete)} מול הסל המלא היקר
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <div className="mt-3 grid gap-1 text-sm">
-                  <p>סכום מוצרים: {ils(store.itemsSubtotal)}</p>
-                  <p>
-                    דמי משלוח:{" "}
-                    {store.deliveryFee == null
-                      ? "לא ידוע / תלוי כתובת"
-                      : ils(store.deliveryFee)}{" "}
-                    <span className="text-[var(--muted)]">({feeLabel(store.deliveryFeeStatus)})</span>
-                  </p>
-                  {store.belowMinOrder && (
-                    <p className="text-[var(--warn)]">
-                      הסל נמוך ממינימום ההזמנה {ils(store.minOrder)} (
-                      {feeLabel(store.minOrderStatus)})
-                    </p>
-                  )}
-                </div>
-                {store.missing.length > 0 && (
-                  <p className="mt-2 text-sm text-[var(--warn)]">
-                    חסרים: {store.missing.map((item) => item.name).join(", ")}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="mt-3 text-sm font-medium text-[var(--accent)]"
-                  onClick={() =>
-                    setExpanded((current) => (current === store.storeId ? null : store.storeId))
-                  }
-                >
-                  {expanded === store.storeId ? "הסתרת פירוט" : "פירוט פריטים"}
-                </button>
-                {expanded === store.storeId && (
-                  <ul className="mt-3 space-y-2 text-sm">
-                    {store.lines.map((line) => (
-                      <li
-                        key={line.barcode}
-                        className="rounded-xl border border-[var(--line)] bg-white px-3 py-2"
-                      >
-                        <div className="flex justify-between gap-3">
-                          <span>{line.name}</span>
-                          <span>{line.found ? ils(line.payableTotal) : "חסר"}</span>
-                        </div>
-                        {line.found && (
-                          <p className="text-xs text-[var(--muted)]">
-                            מחיר רגיל {ils(line.regularUnit)}
-                            {line.promoDescription
-                              ? ` · מבצע: ${line.promoDescription} · אחרי הנחה ${ils(line.payableUnit)}`
-                              : ""}
-                            {line.clubPromoDescription
-                              ? ` · מבצע מועדון (לא חושב): ${line.clubPromoDescription}`
-                              : ""}
-                            {line.unitPrice != null && line.unitPriceLabel
-                              ? ` · ${ils(line.unitPrice)} ${line.unitPriceLabel}`
-                              : ""}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </article>
+                store={store}
+                expanded={expanded === store.storeId}
+                onToggle={() =>
+                  setExpanded((current) => (current === store.storeId ? null : store.storeId))
+                }
+              />
             ))}
+            {lockedComparison.length > 0 && (
+              <details className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
+                <summary className="cursor-pointer text-sm font-medium text-[var(--muted)]">
+                  רשתות נוספות ללא נתונים זמינים כרגע ({lockedComparison.length})
+                </summary>
+                <div className="mt-3 grid gap-3">
+                  {lockedComparison.map((store) => (
+                    <StoreCard
+                      key={store.storeId}
+                      store={store}
+                      expanded={expanded === store.storeId}
+                      onToggle={() =>
+                        setExpanded((current) =>
+                          current === store.storeId ? null : store.storeId,
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              </details>
+            )}
           </div>
         )}
       </section>

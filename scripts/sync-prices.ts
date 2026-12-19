@@ -1,7 +1,16 @@
+import path from "node:path";
+import { parseSyncArgs } from "../src/lib/feeds/local";
 import { runSync } from "../src/lib/feeds/sync";
 
 async function main() {
-  const statuses = await runSync();
+  const { localFeedsDir } = parseSyncArgs(process.argv.slice(2));
+  const resolvedLocalFeeds = localFeedsDir
+    ? path.resolve(process.cwd(), localFeedsDir)
+    : null;
+  if (resolvedLocalFeeds) {
+    console.log(`Using local feeds from ${resolvedLocalFeeds}`);
+  }
+  const statuses = await runSync({ localFeedsDir: resolvedLocalFeeds });
   const ok = statuses.filter((row) => row.ok);
   const failed = statuses.filter((row) => !row.ok);
   console.log(`\nSynced ${ok.length}/${statuses.length} chains`);

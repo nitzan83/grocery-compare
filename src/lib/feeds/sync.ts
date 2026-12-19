@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { gzipSync } from "node:zlib";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
 import path from "node:path";
 import { STORES, type StoreDefinition } from "../stores";
 import { matchKey } from "../matching";
@@ -18,10 +18,22 @@ import { listLaibFiles } from "./laib";
 import { listCarrefourFiles } from "./carrefour";
 import { listWoltFiles } from "./wolt";
 import { listHaziFiles } from "./hazi";
-import type { CompactProduct, CompactPromo } from "../catalog-types";
-import type { PriceItem, Promotion, RemoteFile, StoreSyncStatus } from "./types";
+import { findLocalFeedFiles, loadLocalPriceAndPromo } from "./local";
+import type {
+  CatalogFile,
+  CompactProduct,
+  CompactPromo,
+  PromosFile,
+  StorePricesFile,
+} from "../catalog-types";
+import type { PriceItem, Promotion, RemoteFile, StoreSyncStatus, SyncStatusFile } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), "data");
+
+export type SyncOptions = {
+  localFeedsDir?: string | null;
+  dataDir?: string;
+};
 
 type StorePayload = {
   store: StoreDefinition;
@@ -186,6 +198,20 @@ async function syncWolt(store: StoreDefinition): Promise<StorePayload> {
   throw new Error("No active Wolt Market PriceFull with items");
 }
 
+function syncLocalStore(store: StoreDefinition, localFeedsDir: string): StorePayload | null {
+  const files = findLocalFeedFiles(localFeedsDir, store);
+  if (!files) return null;
+  const loaded = loadLocalPriceAndPromo(files);
+  return {
+    store,
+    branchId: loaded.branchId,
+    items: loaded.items,
+    promotions: loaded.promotions,
+    priceFile: files.priceFile,
+    promoFile: files.promoFile,
+  };
+}
+
 async function syncHazi(store: StoreDefinition): Promise<StorePayload> {
   const files = await listHaziFiles();
   const online = files.filter((file) => file.kind === "pricefull");
@@ -211,7 +237,17 @@ async function syncHazi(store: StoreDefinition): Promise<StorePayload> {
   };
 }
 
-async function syncStore(store: StoreDefinition): Promise<StorePayload> {
+async function syncStore(
+  store: StoreDefinition,
+  localFeedsDir?: string | null,
+): Promise<StorePayload> {
+  if (localFeedsDir) {
+    const local = syncLocalStore(store, localFeedsDir);
+    if (local) {
+      console.log(`  using local feeds ${local.priceFile}${local.promoFile ? ` + ${local.promoFile}` : ""}`);
+      return local;
+    }
+  }
   switch (store.feed) {
     case "shufersal":
       return syncShufersal(store);
@@ -233,25 +269,112 @@ function writeGzipJson(filePath: string, value: unknown) {
   writeFileSync(filePath, gzipSync(json, { level: 9 }));
 }
 
-function chooseSampleBasket(
+function readGzipJson<T>(filePath: string): T | null {
+  if (!existsSync(filePath)) return null;
+  try {
+    return JSON.parse(gunzipSync(readFileSync(filePath)).toString("utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+function readJsonFile<T>(filePath: string): T | null {
+  if (!existsSync(filePath)) return null;
+  try {
+    return JSON.parse(readFileSync(filePath, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+type PreviousCatalog = {
+  products: Record<string, CompactProduct>;
+  prices: Record<string, Record<string, [number, number | null]>>;
+  promos: Record<string, CompactPromo[]>;
+  status: SyncStatusFile | null;
+};
+
+function loadPreviousCatalog(dataDir: string): PreviousCatalog {
+  const catalog = readGzipJson<CatalogFile>(path.join(dataDir, "catalog.json.gz"));
+  const prices = readGzipJson<StorePricesFile>(path.join(dataDir, "prices.json.gz"));
+  const promos = readGzipJson<PromosFile>(path.join(dataDir, "promos.json.gz"));
+  return {
+    products: catalog?.products ?? {},
+    prices: prices?.prices ?? {},
+    promos: promos?.promos ?? {},
+    status: readJsonFile<SyncStatusFile>(path.join(dataDir, "sync-status.json")),
+  };
+}
+
+const SAMPLE_RULES: Array<{ include: RegExp; exclude?: RegExp; prefer?: RegExp }> = [
+  {
+    include: /חלב (מפוסטר|בקרטון)|חלב \d+%/,
+    exclude: /מעדן|שוקו|אבק|משקה|יוגורט|דנונ|יופלה|מולר|חלבון/,
+    prefer: /1\s*ל|1ל|קרטון/,
+  },
+  { include: /^לחם/, exclude: /פירור|גלוטן|לל"ג/, prefer: /אחיד|פרוס|מלא/ },
+  { include: /ביצי משק|ביצים טריות/, exclude: /קינדר|אטריות|פסטה/ },
+  { include: /קוטג/, exclude: /בקטנה|100 גרם/, prefer: /250/ },
+  { include: /במבה/, exclude: /מתוקה|נוגט|מארז|יום הולדת|10\*/, prefer: /80/ },
+  { include: /שוקולד פרה|שוקולד פסק|טבלת שוקולד/, exclude: /מעדן|מילקי|פודינג|מריר/ },
+  { include: /קפה טורקי|קפה נמס|קפה שחור/, exclude: /משקה|יוגורט|אייס|חלב/ },
+  { include: /^אורז/, exclude: /מעד|משקה|עלי גפן|פתית/, prefer: /1\s*ק|1ק/ },
+  { include: /פסטה|ספגטי|מקרוני/, exclude: /ברוטב|מ\.חמה|גלוטן|לל"ג|ביצים/ },
+  { include: /שמן קנולה|שמן חמניות|שמן זית/, exclude: /טונה|סרדין|לבנה|גריסיני/ },
+];
+const SERVICE_NAME = /משלוח|איסוף עצמי|דמי |פיקדון|שירות/;
+
+export function chooseSampleBasket(
   products: Record<string, CompactProduct>,
   prices: Record<string, Record<string, [number, number | null]>>,
 ): Array<{ barcode: string; qty: number }> {
   const storeIds = Object.keys(prices);
+  const minCoverage = Math.min(storeIds.length, Math.max(2, storeIds.length - 1));
   const scored = Object.keys(products)
     .filter((barcode) => !barcode.startsWith("plu:"))
     .map((barcode) => {
       const coverage = storeIds.filter((id) => prices[id]?.[barcode]).length;
-      return { barcode, coverage, name: products[barcode]?.n ?? "" };
+      const unitPrices = storeIds
+        .map((id) => prices[id]?.[barcode]?.[0])
+        .filter((value): value is number => typeof value === "number");
+      const avgPrice =
+        unitPrices.length > 0
+          ? unitPrices.reduce((sum, value) => sum + value, 0) / unitPrices.length
+          : Number.POSITIVE_INFINITY;
+      return { barcode, coverage, name: products[barcode]?.n ?? "", avgPrice };
     })
-    .filter((row) => row.coverage >= Math.min(2, storeIds.length) && row.name)
-    .sort((a, b) => b.coverage - a.coverage || a.name.localeCompare(b.name, "he"));
+    .filter(
+      (row) =>
+        row.coverage >= minCoverage &&
+        row.name &&
+        !SERVICE_NAME.test(row.name) &&
+        row.avgPrice > 0 &&
+        row.avgPrice < 40,
+    )
+    .sort(
+      (a, b) =>
+        b.coverage - a.coverage ||
+        a.avgPrice - b.avgPrice ||
+        a.name.localeCompare(b.name, "he"),
+    );
 
-  const keywords = ["חלב", "לחם", "ביצ", "קוטג", "במבה", "שוקולד", "קפה", "אורז", "פסטה", "שמן", "סוכר", "מים"];
   const picked: Array<{ barcode: string; qty: number }> = [];
   const used = new Set<string>();
-  for (const keyword of keywords) {
-    const hit = scored.find((row) => !used.has(row.barcode) && row.name.includes(keyword));
+  for (const rule of SAMPLE_RULES) {
+    const matches = scored.filter(
+      (row) =>
+        !used.has(row.barcode) &&
+        rule.include.test(row.name) &&
+        !(rule.exclude && rule.exclude.test(row.name)),
+    );
+    matches.sort((a, b) => {
+      const aPrefer = rule.prefer && rule.prefer.test(a.name) ? 1 : 0;
+      const bPrefer = rule.prefer && rule.prefer.test(b.name) ? 1 : 0;
+      if (aPrefer !== bPrefer) return bPrefer - aPrefer;
+      if (a.coverage !== b.coverage) return b.coverage - a.coverage;
+      return a.avgPrice - b.avgPrice;
+    });
+    const hit = matches[0];
     if (hit) {
       picked.push({ barcode: hit.barcode, qty: 1 });
       used.add(hit.barcode);
@@ -267,8 +390,47 @@ function chooseSampleBasket(
   return picked;
 }
 
-export async function runSync(): Promise<StoreSyncStatus[]> {
-  mkdirSync(DATA_DIR, { recursive: true });
+function keepPreviousStore(
+  store: StoreDefinition,
+  previous: PreviousCatalog,
+  products: Record<string, CompactProduct>,
+  prices: Record<string, Record<string, [number, number | null]>>,
+  promos: Record<string, CompactPromo[]>,
+  syncedAt: string,
+  error: string,
+  httpStatus: number | null,
+): StoreSyncStatus | null {
+  const previousPrices = previous.prices[store.id];
+  const previousStatus = previous.status?.stores.find((row) => row.storeId === store.id);
+  if (!previousPrices || Object.keys(previousPrices).length === 0 || !previousStatus?.ok) {
+    return null;
+  }
+  prices[store.id] = previousPrices;
+  promos[store.id] = previous.promos[store.id] ?? [];
+  for (const barcode of Object.keys(previousPrices)) {
+    if (!products[barcode] && previous.products[barcode]) {
+      products[barcode] = previous.products[barcode];
+    }
+  }
+  return {
+    storeId: store.id,
+    nameHe: store.nameHe,
+    ok: true,
+    branchId: previousStatus.branchId,
+    itemCount: Object.keys(previousPrices).length,
+    promoCount: (previous.promos[store.id] ?? []).length,
+    priceFile: previousStatus.priceFile,
+    promoFile: previousStatus.promoFile,
+    error: `Live refresh failed; kept previous catalog. ${error}`,
+    httpStatus,
+    syncedAt: previousStatus.syncedAt || syncedAt,
+  };
+}
+
+export async function runSync(options: SyncOptions = {}): Promise<StoreSyncStatus[]> {
+  const dataDir = options.dataDir ?? DATA_DIR;
+  mkdirSync(dataDir, { recursive: true });
+  const previous = loadPreviousCatalog(dataDir);
   const syncedAt = new Date().toISOString();
   const statuses: StoreSyncStatus[] = [];
   const products: Record<string, CompactProduct> = {};
@@ -278,7 +440,7 @@ export async function runSync(): Promise<StoreSyncStatus[]> {
   for (const store of STORES) {
     console.log(`Syncing ${store.id}...`);
     try {
-      const payload = await syncStore(store);
+      const payload = await syncStore(store, options.localFeedsDir);
       if (payload.items.length === 0) {
         throw new Error("Parsed PriceFull contained zero items");
       }
@@ -337,6 +499,21 @@ export async function runSync(): Promise<StoreSyncStatus[]> {
       );
     } catch (error) {
       const info = errorInfo(error);
+      const kept = keepPreviousStore(
+        store,
+        previous,
+        products,
+        prices,
+        promos,
+        syncedAt,
+        info.message,
+        info.status,
+      );
+      if (kept) {
+        statuses.push(kept);
+        console.warn(`  KEEP ${store.id}: ${kept.error}`);
+        continue;
+      }
       statuses.push({
         storeId: store.id,
         nameHe: store.nameHe,
@@ -355,15 +532,15 @@ export async function runSync(): Promise<StoreSyncStatus[]> {
   }
 
   const sample = chooseSampleBasket(products, prices);
-  writeGzipJson(path.join(DATA_DIR, "catalog.json.gz"), { updatedAt: syncedAt, products });
-  writeGzipJson(path.join(DATA_DIR, "prices.json.gz"), { updatedAt: syncedAt, prices });
-  writeGzipJson(path.join(DATA_DIR, "promos.json.gz"), { updatedAt: syncedAt, promos });
+  writeGzipJson(path.join(dataDir, "catalog.json.gz"), { updatedAt: syncedAt, products });
+  writeGzipJson(path.join(dataDir, "prices.json.gz"), { updatedAt: syncedAt, prices });
+  writeGzipJson(path.join(dataDir, "promos.json.gz"), { updatedAt: syncedAt, promos });
   writeFileSync(
-    path.join(DATA_DIR, "sample-basket.json"),
+    path.join(dataDir, "sample-basket.json"),
     JSON.stringify({ updatedAt: syncedAt, items: sample }, null, 2),
   );
   writeFileSync(
-    path.join(DATA_DIR, "sync-status.json"),
+    path.join(dataDir, "sync-status.json"),
     JSON.stringify({ syncedAt, stores: statuses }, null, 2),
   );
   return statuses;

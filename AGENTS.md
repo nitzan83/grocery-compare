@@ -7,6 +7,7 @@
 - Typecheck: `npm run typecheck`
 - Build: `npm run build`
 - Sync live feeds: `npm run sync:prices`
+- Sync with local PriceFull/PromoFull dumps: `npm run sync:prices -- --local-feeds uploads/`
 
 ## Conventions
 - Hebrew-first UI, `lang="he"` and `dir="rtl"`.
