@@ -2,6 +2,24 @@
   if (window.__gcFillerReady) return;
   window.__gcFillerReady = true;
 
+  function hasChromeRuntime() {
+    try {
+      return typeof chrome !== "undefined" && chrome.runtime && typeof chrome.runtime.sendMessage === "function";
+    } catch {
+      return false;
+    }
+  }
+
+  function sendChromeMessage(message, callback) {
+    if (!hasChromeRuntime()) return;
+    try {
+      if (callback) chrome.runtime.sendMessage(message, callback);
+      else chrome.runtime.sendMessage(message);
+    } catch {
+      /* Userscripts and plain pages have no extension runtime. */
+    }
+  }
+
   const STORE_HOSTS = {
     "www.carrefour.co.il": "carrefour",
     "www.rami-levy.co.il": "rami-levy",
@@ -189,7 +207,7 @@
   }
 
   function reportProgress() {
-    chrome.runtime.sendMessage({
+    sendChromeMessage({
       type: "GC_FILL_PROGRESS",
       storeId,
       status: "running",
@@ -582,7 +600,7 @@
     }
 
     showDone();
-    chrome.runtime.sendMessage({
+    sendChromeMessage({
       type: "GC_FILL_DONE",
       storeId,
       cancelled: state.cancelled,
@@ -598,14 +616,18 @@
     }
   }
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message?.type === "GC_START_FILL") {
-      runJob(message.job);
-      sendResponse({ ok: true });
-    }
-  });
+  window.__gcFiller = { runJob, storeId };
 
-  chrome.runtime.sendMessage({ type: "GC_GET_JOB", storeId }, (response) => {
-    if (response?.job) runJob(response.job);
-  });
+  if (hasChromeRuntime() && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message?.type === "GC_START_FILL") {
+        runJob(message.job);
+        sendResponse({ ok: true });
+      }
+    });
+
+    sendChromeMessage({ type: "GC_GET_JOB", storeId }, (response) => {
+      if (response?.job) runJob(response.job);
+    });
+  }
 })();

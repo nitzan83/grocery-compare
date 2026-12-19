@@ -38,6 +38,9 @@ describe("Chrome extension manifest", () => {
       "popup.js",
       "popup.css",
       "filler.js",
+      "fill-hash.js",
+      "userscript-page.js",
+      "userscript-store.js",
       ...manifest.content_scripts.flatMap((script) => script.js),
     ];
     for (const file of referenced) {
