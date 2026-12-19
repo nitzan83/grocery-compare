@@ -15,6 +15,7 @@
 - Do not merge PLUs shorter than 7 digits across stores.
 - Apply only active, non-club, non-coupon promos. Flag club deals separately.
 - Rank full-coverage stores above partial coverage. Show `X/Y מוצרים נמצאו`.
+- Keep online delivery totals and CHP in-store branch totals strictly separate. Never add delivery fees to CHP totals.
 - Conventional commits. Keep PRs focused.
 
 ## Secrets

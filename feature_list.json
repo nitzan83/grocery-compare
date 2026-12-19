@@ -6,6 +6,7 @@
     { "id": "promos", "title": "Active non-club promo pricing", "status": "done" },
     { "id": "ranking", "title": "True totals with delivery fees and coverage tiers", "status": "done" },
     { "id": "ui", "title": "Hebrew RTL search, basket, and comparison", "status": "done" },
-    { "id": "sync-workflow", "title": "Daily GitHub Actions price sync", "status": "done" }
+    { "id": "sync-workflow", "title": "Daily GitHub Actions price sync", "status": "done" },
+    { "id": "chp-instore", "title": "CHP in-store branch comparison, separate from online delivery", "status": "done" }
   ]
 }
