@@ -16,12 +16,20 @@ import {
 import type { ChpAddress } from "@/lib/chp/types";
 import {
   fillCartButtonLabel,
-  foundFillItems,
   isFillableStoreId,
   STORE_FILL_NAMES,
   type FillableStoreId,
   type FillCartItem,
 } from "@/lib/fill-cart";
+import {
+  chosenSubstituteForLine,
+  fillCartItemsWithSubstitutes,
+  missingSubstituteHint,
+  rankStoresWithSubstitutes,
+  substituteBadgeLabel,
+  type SubstituteCandidate,
+  type SubstituteChoiceMap,
+} from "@/lib/substitutes";
 import {
   clearUsualBasket,
   loadUsualBasket,
@@ -62,6 +70,7 @@ type ComparedLine = {
   unitPrice: number | null;
   unitPriceLabel: string | null;
   unitPriceText: string | null;
+  substitutes: SubstituteCandidate[];
 };
 
 type StoreComparison = {
@@ -82,6 +91,7 @@ type StoreComparison = {
   missing: Array<{ barcode: string; name: string }>;
   lines: ComparedLine[];
   available: boolean;
+  substituteCount?: number;
 };
 
 const STORAGE_KEY = "grocery-compare-basket";
@@ -186,23 +196,134 @@ function isMobileClient(): boolean {
   return window.matchMedia("(max-width: 767px)").matches;
 }
 
+function SubstituteCard({
+  candidate,
+  selected,
+  onChoose,
+  onCancel,
+}: {
+  candidate: SubstituteCandidate;
+  selected: boolean;
+  onChoose: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      data-substitute={candidate.barcode}
+      className={`flex items-start gap-3 rounded-xl border px-3 py-2 ${
+        selected
+          ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+          : "border-[var(--line)] bg-white"
+      }`}
+    >
+      <ProductImage barcode={candidate.barcode} name={candidate.name} size="sm" />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{candidate.name}</p>
+        <p className="text-xs text-[var(--muted)]">
+          {candidate.manufacturer || "יצרן לא צוין"}
+          {candidate.unitDisplay ? ` · ${candidate.unitDisplay}` : ""}
+        </p>
+        <p className="mt-1 text-sm font-semibold">{ils(candidate.payableTotal)}</p>
+        <UnitPricePill text={candidate.unitPriceText} />
+        {candidate.promoDescription ? (
+          <p className="mt-1 text-xs text-[var(--muted)]">מבצע: {candidate.promoDescription}</p>
+        ) : null}
+      </div>
+      {selected ? (
+        <button
+          type="button"
+          data-cancel-substitute={candidate.barcode}
+          onClick={onCancel}
+          className="shrink-0 rounded-full border border-[var(--line)] px-3 py-1.5 text-xs font-semibold"
+        >
+          בטל תחליף
+        </button>
+      ) : (
+        <button
+          type="button"
+          data-choose-substitute={candidate.barcode}
+          onClick={onChoose}
+          className="shrink-0 rounded-full bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white"
+        >
+          בחר תחליף
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MissingItemBlock({
+  line,
+  selectedBarcode,
+  onChoose,
+  onCancel,
+}: {
+  line: ComparedLine;
+  selectedBarcode: string | undefined;
+  onChoose: (substituteBarcode: string) => void;
+  onCancel: () => void;
+}) {
+  const chosen = chosenSubstituteForLine(line, selectedBarcode);
+  return (
+    <div
+      data-missing-item={line.barcode}
+      className="rounded-xl border border-[var(--line)] bg-white px-3 py-2"
+    >
+      <div className="flex justify-between gap-3 text-sm">
+        <span>{line.name}</span>
+        <span className="text-[var(--warn)]">{chosen ? "תחליף נבחר" : "חסר"}</span>
+      </div>
+      {chosen ? (
+        <p className="mt-1 text-xs text-[var(--muted)]">
+          {line.name} → {chosen.name} (תחליף, לא התאמת ברקוד)
+        </p>
+      ) : null}
+      {line.substitutes.length > 0 ? (
+        <div className="mt-2 space-y-2">
+          <p className="text-xs font-medium text-[var(--muted)]">תחליפים תואמים מהקטלוג של הרשת</p>
+          {line.substitutes.map((candidate) => (
+            <SubstituteCard
+              key={candidate.barcode}
+              candidate={candidate}
+              selected={chosen?.barcode === candidate.barcode}
+              onChoose={() => onChoose(candidate.barcode)}
+              onCancel={onCancel}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="mt-1 text-xs text-[var(--muted)]">אין תחליף תואם ברשת</p>
+      )}
+    </div>
+  );
+}
+
 function StoreCard({
   store,
   expanded,
+  choices,
   onToggle,
   onFillCart,
+  onChooseSubstitute,
+  onCancelSubstitute,
 }: {
   store: StoreComparison;
   expanded: boolean;
+  choices: Record<string, string>;
   onToggle: () => void;
   onFillCart?: (storeId: FillableStoreId, items: FillCartItem[]) => void;
+  onChooseSubstitute: (missingBarcode: string, substituteBarcode: string) => void;
+  onCancelSubstitute: (missingBarcode: string) => void;
 }) {
-  const fillItems = foundFillItems(store.lines);
+  const fillItems = fillCartItemsWithSubstitutes(store.lines, choices);
   const canFill =
     Boolean(onFillCart) &&
     store.available &&
     isFillableStoreId(store.storeId) &&
     fillItems.length > 0;
+  const missingLines = store.lines.filter((line) => !line.found);
+  const hasSubstitute = missingLines.some((line) => line.substitutes.length > 0);
+  const badge = substituteBadgeLabel(store.substituteCount ?? 0);
   return (
     <article
       data-store-id={store.storeId}
@@ -222,6 +343,14 @@ function StoreCard({
                 אין נתונים חיים
               </span>
             )}
+            {badge ? (
+              <span
+                data-substitute-badge={store.storeId}
+                className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--accent)]"
+              >
+                {badge}
+              </span>
+            ) : null}
             {store.belowMinOrder && (
               <span
                 data-min-order-warning={store.storeId}
@@ -237,7 +366,9 @@ function StoreCard({
           </p>
         </div>
         <div className="text-left">
-          <p className="text-2xl font-bold">{ils(store.total)}</p>
+          <p data-store-total={store.storeId} className="text-2xl font-bold">
+            {ils(store.total)}
+          </p>
           {store.savingsVsHighestComplete != null && store.savingsVsHighestComplete > 0 && (
             <p className="text-sm text-[var(--accent)]">
               חיסכון {ils(store.savingsVsHighestComplete)} מול הסל המלא היקר
@@ -260,10 +391,24 @@ function StoreCard({
           </p>
         )}
       </div>
-      {store.missing.length > 0 && (
-        <p className="mt-2 text-sm text-[var(--warn)]">
-          חסרים: {store.missing.map((item) => item.name).join(", ")}
-        </p>
+      {missingLines.length > 0 && (
+        <div className="mt-3 space-y-2">
+          <p data-missing-hint={store.storeId} className="text-sm text-[var(--warn)]">
+            {missingSubstituteHint(missingLines.length, hasSubstitute)}
+          </p>
+          <p className="text-sm text-[var(--warn)]">
+            חסרים: {store.missing.map((item) => item.name).join(", ")}
+          </p>
+          {missingLines.map((line) => (
+            <MissingItemBlock
+              key={line.barcode}
+              line={line}
+              selectedBarcode={choices[line.barcode]}
+              onChoose={(substituteBarcode) => onChooseSubstitute(line.barcode, substituteBarcode)}
+              onCancel={() => onCancelSubstitute(line.barcode)}
+            />
+          ))}
+        </div>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {canFill && isFillableStoreId(store.storeId) ? (
@@ -286,31 +431,48 @@ function StoreCard({
       </div>
       {expanded && (
         <ul className="mt-3 space-y-2 text-sm">
-          {store.lines.map((line) => (
-            <li
-              key={line.barcode}
-              className="rounded-xl border border-[var(--line)] bg-white px-3 py-2"
-            >
-              <div className="flex justify-between gap-3">
-                <span>{line.name}</span>
-                <span>{line.found ? ils(line.payableTotal) : "חסר"}</span>
-              </div>
-              {line.found && (
-                <p className="text-xs text-[var(--muted)]">
-                  מחיר רגיל {ils(line.regularUnit)}
-                  {line.promoDescription
-                    ? ` · מבצע: ${line.promoDescription} · אחרי הנחה ${ils(line.payableUnit)}`
-                    : ""}
-                  {line.clubPromoDescription
-                    ? ` · מבצע מועדון (לא חושב): ${line.clubPromoDescription}`
-                    : ""}
-                </p>
-              )}
-              {line.found && line.unitPriceText ? (
-                <UnitPricePill text={line.unitPriceText} />
-              ) : null}
-            </li>
-          ))}
+          {store.lines.map((line) => {
+            const chosen = chosenSubstituteForLine(line, choices[line.barcode]);
+            return (
+              <li
+                key={line.barcode}
+                className="rounded-xl border border-[var(--line)] bg-white px-3 py-2"
+              >
+                <div className="flex justify-between gap-3">
+                  <span>{line.name}</span>
+                  <span>
+                    {line.found
+                      ? ils(line.payableTotal)
+                      : chosen
+                        ? ils(chosen.payableTotal)
+                        : "חסר"}
+                  </span>
+                </div>
+                {line.found && (
+                  <p className="text-xs text-[var(--muted)]">
+                    מחיר רגיל {ils(line.regularUnit)}
+                    {line.promoDescription
+                      ? ` · מבצע: ${line.promoDescription} · אחרי הנחה ${ils(line.payableUnit)}`
+                      : ""}
+                    {line.clubPromoDescription
+                      ? ` · מבצע מועדון (לא חושב): ${line.clubPromoDescription}`
+                      : ""}
+                  </p>
+                )}
+                {!line.found && chosen ? (
+                  <p className="text-xs text-[var(--muted)]">
+                    {line.name} → {chosen.name} · תחליף שנבחר, לא התאמת ברקוד
+                  </p>
+                ) : null}
+                {line.found && line.unitPriceText ? (
+                  <UnitPricePill text={line.unitPriceText} />
+                ) : null}
+                {!line.found && chosen?.unitPriceText ? (
+                  <UnitPricePill text={chosen.unitPriceText} />
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
     </article>
@@ -328,6 +490,7 @@ export default function GroceryApp() {
     null,
   );
   const [comparison, setComparison] = useState<StoreComparison[]>([]);
+  const [substituteChoices, setSubstituteChoices] = useState<SubstituteChoiceMap>({});
   const [expanded, setExpanded] = useState<string | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [tab, setTab] = useState<CompareTab>("online");
@@ -438,7 +601,15 @@ export default function GroceryApp() {
           return res.json();
         })
         .then((data: { stores: StoreComparison[] }) => {
-          setComparison(data.stores);
+          setComparison(
+            data.stores.map((store) => ({
+              ...store,
+              lines: store.lines.map((line) => ({
+                ...line,
+                substitutes: line.substitutes ?? [],
+              })),
+            })),
+          );
           setCompareError(null);
         })
         .catch(() => setCompareError("לא ניתן לחשב השוואה כרגע."));
@@ -484,6 +655,24 @@ export default function GroceryApp() {
     if (hit.name) setToast(`נוסף לסל: ${hit.name}`);
   }, []);
 
+  const chooseSubstitute = useCallback(
+    (storeId: string, missingBarcode: string, substituteBarcode: string) => {
+      setSubstituteChoices((prev) => ({
+        ...prev,
+        [storeId]: { ...(prev[storeId] ?? {}), [missingBarcode]: substituteBarcode },
+      }));
+    },
+    [],
+  );
+
+  const cancelSubstitute = useCallback((storeId: string, missingBarcode: string) => {
+    setSubstituteChoices((prev) => {
+      const storeChoices = { ...(prev[storeId] ?? {}) };
+      delete storeChoices[missingBarcode];
+      return { ...prev, [storeId]: storeChoices };
+    });
+  }, []);
+
   const changeQty = (barcode: string, delta: number) => {
     setBasket((prev) => changeBasketQty(prev, barcode, delta));
   };
@@ -499,6 +688,7 @@ export default function GroceryApp() {
       items: Array<{ barcode: string; qty: number; name: string }>;
     };
     setBasket(data.items.map((item) => ({ barcode: item.barcode, qty: item.qty, name: item.name })));
+    setSubstituteChoices({});
   };
 
   const syncedCount = status?.stores.filter((store) => store.ok).length ?? 0;
@@ -506,13 +696,17 @@ export default function GroceryApp() {
     ? new Date(status.syncedAt).toLocaleString("he-IL")
     : "טרם סונכרן";
 
+  const rankedComparison = useMemo(
+    () => rankStoresWithSubstitutes(comparison, substituteChoices),
+    [comparison, substituteChoices],
+  );
   const liveComparison = useMemo(
-    () => comparison.filter((store) => store.available),
-    [comparison],
+    () => rankedComparison.filter((store) => store.available),
+    [rankedComparison],
   );
   const lockedComparison = useMemo(
-    () => comparison.filter((store) => !store.available),
-    [comparison],
+    () => rankedComparison.filter((store) => !store.available),
+    [rankedComparison],
   );
   const productCount = basketProductCount(basket);
 
@@ -725,7 +919,10 @@ export default function GroceryApp() {
           {basket.length > 0 && (
             <button
               type="button"
-              onClick={() => setBasket([])}
+              onClick={() => {
+              setBasket([]);
+              setSubstituteChoices({});
+            }}
               className="rounded-full border border-[var(--line)] px-4 py-2 text-sm"
             >
               ניקוי הסל
@@ -854,9 +1051,18 @@ export default function GroceryApp() {
                   />
                   <button
                     type="button"
-                    onClick={() =>
-                      setBasket((prev) => prev.filter((row) => row.barcode !== item.barcode))
-                    }
+                    onClick={() => {
+                      setBasket((prev) => prev.filter((row) => row.barcode !== item.barcode));
+                      setSubstituteChoices((prev) => {
+                        const next: SubstituteChoiceMap = {};
+                        for (const [storeId, choices] of Object.entries(prev)) {
+                          const rest = { ...choices };
+                          delete rest[item.barcode];
+                          next[storeId] = rest;
+                        }
+                        return next;
+                      });
+                    }}
                     className="text-sm text-[var(--warn)]"
                   >
                     הסרה
@@ -916,10 +1122,17 @@ export default function GroceryApp() {
                     key={store.storeId}
                     store={store}
                     expanded={expanded === store.storeId}
+                    choices={substituteChoices[store.storeId] ?? {}}
                     onToggle={() =>
                       setExpanded((current) => (current === store.storeId ? null : store.storeId))
                     }
                     onFillCart={handleFillCart}
+                    onChooseSubstitute={(missingBarcode, substituteBarcode) =>
+                      chooseSubstitute(store.storeId, missingBarcode, substituteBarcode)
+                    }
+                    onCancelSubstitute={(missingBarcode) =>
+                      cancelSubstitute(store.storeId, missingBarcode)
+                    }
                   />
                 ))}
                 {lockedComparison.length > 0 && (
@@ -933,12 +1146,19 @@ export default function GroceryApp() {
                           key={store.storeId}
                           store={store}
                           expanded={expanded === store.storeId}
+                          choices={substituteChoices[store.storeId] ?? {}}
                           onToggle={() =>
                             setExpanded((current) =>
                               current === store.storeId ? null : store.storeId,
                             )
                           }
                           onFillCart={handleFillCart}
+                          onChooseSubstitute={(missingBarcode, substituteBarcode) =>
+                            chooseSubstitute(store.storeId, missingBarcode, substituteBarcode)
+                          }
+                          onCancelSubstitute={(missingBarcode) =>
+                            cancelSubstitute(store.storeId, missingBarcode)
+                          }
                         />
                       ))}
                     </div>

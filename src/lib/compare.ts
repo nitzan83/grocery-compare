@@ -5,6 +5,7 @@ import { roundMoney } from "./units";
 import { priceLine, type PromoRule } from "./pricing";
 import type { CompactPromo } from "./catalog-types";
 import { isBelowMinOrder } from "./min-order";
+import { findStoreSubstitutes, type SubstituteCandidate } from "./substitutes";
 
 export type BasketItemInput = { barcode: string; qty: number };
 
@@ -23,6 +24,7 @@ export type ComparedLine = {
   unitPriceText: string | null;
   unitValue: number | null;
   unitType: string | null;
+  substitutes: SubstituteCandidate[];
 };
 
 export type StoreComparison = {
@@ -88,6 +90,21 @@ export function compareBasket(items: BasketItemInput[]): {
       const priceRow = storePrices[item.barcode];
       if (!priceRow) {
         missing.push({ barcode: item.barcode, name });
+        const substitutes = available
+          ? findStoreSubstitutes({
+              missing: {
+                barcode: item.barcode,
+                name,
+                manufacturer: product?.m ?? "",
+                unitValue,
+                unitType,
+              },
+              qty: item.qty,
+              catalog: data.catalog.products,
+              storePrices,
+              storePromos,
+            })
+          : [];
         lines.push({
           barcode: item.barcode,
           name,
@@ -103,6 +120,7 @@ export function compareBasket(items: BasketItemInput[]): {
           unitPriceText: null,
           unitValue,
           unitType,
+          substitutes,
         });
         continue;
       }
@@ -133,6 +151,7 @@ export function compareBasket(items: BasketItemInput[]): {
         unitPriceText: unit?.text ?? null,
         unitValue,
         unitType,
+        substitutes: [],
       });
     }
 
