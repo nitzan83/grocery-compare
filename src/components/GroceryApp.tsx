@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ChpPanel from "@/components/ChpPanel";
 import FillCartModal from "@/components/FillCartModal";
+import PasteListModal from "@/components/PasteListModal";
 import ProductImage from "@/components/ProductImage";
 import {
   addBasketItem,
   basketProductCount,
   basketQty,
   changeBasketQty,
+  mergeBasketItems,
   type BasketItem,
 } from "@/lib/basket";
 import type { ChpAddress } from "@/lib/chp/types";
@@ -313,6 +315,7 @@ export default function GroceryApp() {
     items: FillCartItem[];
   } | null>(null);
   const [fillStatus, setFillStatus] = useState<string | null>(null);
+  const [pasteListOpen, setPasteListOpen] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -618,6 +621,14 @@ export default function GroceryApp() {
           >
             סל שבועי לדוגמה
           </button>
+          <button
+            type="button"
+            data-paste-list-open
+            onClick={() => setPasteListOpen(true)}
+            className="rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-2 text-sm font-semibold text-[var(--accent)]"
+          >
+            הדבק רשימה (וואטסאפ)
+          </button>
           {basket.length > 0 && (
             <button
               type="button"
@@ -687,7 +698,8 @@ export default function GroceryApp() {
         <h2 className="mb-3 text-lg font-semibold">הסל שלי</h2>
         {namedBasket.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">
-            הוסיפו מוצרים מהחיפוש או טענו סל שבועי לדוגמה כדי לראות השוואה אמיתית.
+            הוסיפו מוצרים מהחיפוש, הדביקו רשימה מוואטסאפ, או טענו סל שבועי לדוגמה כדי לראות השוואה
+            אמיתית.
           </p>
         ) : (
           <ul className="space-y-2">
@@ -809,6 +821,17 @@ export default function GroceryApp() {
           <ChpPanel basket={namedBasket} address={chpAddress} onAddressChange={setChpAddress} />
         )}
       </section>
+
+      {pasteListOpen ? (
+        <PasteListModal
+          onClose={() => setPasteListOpen(false)}
+          onAdd={(items) => {
+            setBasket((prev) => mergeBasketItems(prev, items));
+            setPasteListOpen(false);
+            setToast(`נוספו לסל ${items.length} מוצרים מהרשימה`);
+          }}
+        />
+      ) : null}
 
       {fillTarget ? (
         <FillCartModal
