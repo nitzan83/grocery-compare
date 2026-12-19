@@ -1,6 +1,7 @@
 import { loadDataset } from "./dataset";
 import { STORES, type StoreDefinition } from "./stores";
-import { parseHebrewUnit, unitPriceLabel, roundMoney } from "./units";
+import { computeUnitPrice } from "./unit-price";
+import { roundMoney } from "./units";
 import { priceLine, type PromoRule } from "./pricing";
 import type { CompactPromo } from "./catalog-types";
 import { isBelowMinOrder } from "./min-order";
@@ -19,6 +20,9 @@ export type ComparedLine = {
   clubPromoDescription: string | null;
   unitPrice: number | null;
   unitPriceLabel: string | null;
+  unitPriceText: string | null;
+  unitValue: number | null;
+  unitType: string | null;
 };
 
 export type StoreComparison = {
@@ -79,6 +83,8 @@ export function compareBasket(items: BasketItemInput[]): {
     for (const item of basket) {
       const product = data.catalog.products[item.barcode];
       const name = product?.n || item.barcode;
+      const unitValue = product?.q ?? null;
+      const unitType = product?.u || null;
       const priceRow = storePrices[item.barcode];
       if (!priceRow) {
         missing.push({ barcode: item.barcode, name });
@@ -94,6 +100,9 @@ export function compareBasket(items: BasketItemInput[]): {
           clubPromoDescription: null,
           unitPrice: null,
           unitPriceLabel: null,
+          unitPriceText: null,
+          unitValue,
+          unitType,
         });
         continue;
       }
@@ -104,8 +113,11 @@ export function compareBasket(items: BasketItemInput[]): {
         .map(toPromoRule);
       const priced = priceLine(regularUnit, item.qty, matchingPromos);
       itemsSubtotal += priced.payableTotal;
-      const parsed = parseHebrewUnit(product?.u ?? "", product?.q);
-      const unit = unitPriceLabel(priced.payableUnit, parsed);
+      const unit = computeUnitPrice({
+        price: priced.payableUnit,
+        unitValue,
+        unitType,
+      });
       lines.push({
         barcode: item.barcode,
         name,
@@ -116,8 +128,11 @@ export function compareBasket(items: BasketItemInput[]): {
         payableTotal: priced.payableTotal,
         promoDescription: priced.promo?.description ?? null,
         clubPromoDescription: priced.clubPromo?.description ?? null,
-        unitPrice: unit?.amount ?? priceRow[1],
+        unitPrice: unit?.amount ?? null,
         unitPriceLabel: unit?.label ?? null,
+        unitPriceText: unit?.text ?? null,
+        unitValue,
+        unitType,
       });
     }
 

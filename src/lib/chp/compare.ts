@@ -1,4 +1,5 @@
 import { loadDataset } from "../dataset";
+import { formatUnitPrice } from "../unit-price";
 import { roundMoney } from "../units";
 import { getChpCache, setChpCache, chpCacheKey } from "./cache";
 import { chpGet, ChpHttpError } from "./http";
@@ -39,11 +40,15 @@ export function aggregateBranchBaskets(
   fetchedAt: string,
 ): ChpBranchComparison[] {
   const names = new Map<string, string>();
+  const measures = new Map<string, { unitValue: number | null; unitType: string | null }>();
   try {
     const catalog = loadDataset().catalog.products;
     for (const item of items) {
-      const catalogName = catalog[item.barcode]?.n;
-      if (catalogName) names.set(item.barcode, catalogName);
+      const product = catalog[item.barcode];
+      if (product?.n) names.set(item.barcode, product.n);
+      if (product) {
+        measures.set(item.barcode, { unitValue: product.q, unitType: product.u || null });
+      }
     }
   } catch {
     /* catalog is optional for isolated tests */
@@ -100,6 +105,7 @@ export function aggregateBranchBaskets(
           lineTotal: null,
           promoText: null,
           promoPrice: null,
+          unitPriceText: null,
         });
         continue;
       }
@@ -107,6 +113,7 @@ export function aggregateBranchBaskets(
       const unitPrice = priceRow.price;
       const lineTotal = roundMoney(unitPrice * item.qty);
       itemsSubtotal += lineTotal;
+      const measure = measures.get(item.barcode);
       lines.push({
         barcode: item.barcode,
         name,
@@ -116,6 +123,11 @@ export function aggregateBranchBaskets(
         lineTotal,
         promoText: priceRow.promoText,
         promoPrice: priceRow.promoPrice,
+        unitPriceText: formatUnitPrice({
+          price: unitPrice,
+          unitValue: measure?.unitValue,
+          unitType: measure?.unitType,
+        }),
       });
     }
 

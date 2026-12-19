@@ -41,6 +41,7 @@ export type ChpComparedLine = {
   lineTotal: number | null;
   promoText: string | null;
   promoPrice: number | null;
+  unitPriceText: string | null;
 };
 
 export type ChpBranchComparison = {
