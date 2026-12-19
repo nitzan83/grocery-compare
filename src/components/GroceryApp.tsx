@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ChpPanel from "@/components/ChpPanel";
+import FillCartModal from "@/components/FillCartModal";
 import ProductImage from "@/components/ProductImage";
 import {
   addBasketItem,
@@ -11,6 +12,14 @@ import {
   type BasketItem,
 } from "@/lib/basket";
 import type { ChpAddress } from "@/lib/chp/types";
+import {
+  fillCartButtonLabel,
+  foundFillItems,
+  isFillableStoreId,
+  STORE_FILL_NAMES,
+  type FillableStoreId,
+  type FillCartItem,
+} from "@/lib/fill-cart";
 
 type SearchHit = {
   barcode: string;
@@ -144,15 +153,29 @@ function QtyStepper({
   );
 }
 
+function isMobileClient(): boolean {
+  if (typeof navigator === "undefined") return false;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
+  return window.matchMedia("(max-width: 767px)").matches;
+}
+
 function StoreCard({
   store,
   expanded,
   onToggle,
+  onFillCart,
 }: {
   store: StoreComparison;
   expanded: boolean;
   onToggle: () => void;
+  onFillCart?: (storeId: FillableStoreId, items: FillCartItem[]) => void;
 }) {
+  const fillItems = foundFillItems(store.lines);
+  const canFill =
+    Boolean(onFillCart) &&
+    store.available &&
+    isFillableStoreId(store.storeId) &&
+    fillItems.length > 0;
   return (
     <article
       data-store-id={store.storeId}
@@ -215,13 +238,25 @@ function StoreCard({
           חסרים: {store.missing.map((item) => item.name).join(", ")}
         </p>
       )}
-      <button
-        type="button"
-        className="mt-3 text-sm font-medium text-[var(--accent)]"
-        onClick={onToggle}
-      >
-        {expanded ? "הסתרת פירוט" : "פירוט פריטים"}
-      </button>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        {canFill && isFillableStoreId(store.storeId) ? (
+          <button
+            type="button"
+            data-fill-cart={store.storeId}
+            onClick={() => onFillCart?.(store.storeId as FillableStoreId, fillItems)}
+            className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white"
+          >
+            {fillCartButtonLabel(store.storeId)}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="text-sm font-medium text-[var(--accent)]"
+          onClick={onToggle}
+        >
+          {expanded ? "הסתרת פירוט" : "פירוט פריטים"}
+        </button>
+      </div>
       {expanded && (
         <ul className="mt-3 space-y-2 text-sm">
           {store.lines.map((line) => (
@@ -271,6 +306,12 @@ export default function GroceryApp() {
   const [tab, setTab] = useState<CompareTab>("online");
   const [chpAddress, setChpAddress] = useState<ChpAddress | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [extVersion, setExtVersion] = useState<string | null>(null);
+  const [fillTarget, setFillTarget] = useState<{
+    storeId: FillableStoreId;
+    items: FillCartItem[];
+  } | null>(null);
+  const [fillStatus, setFillStatus] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -292,6 +333,26 @@ export default function GroceryApp() {
       .then((res) => res.json())
       .then(setStatus)
       .catch(() => setStatus(null));
+
+    const detected = document.documentElement.dataset.gcExtVersion;
+    if (detected) setExtVersion(detected);
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window) return;
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { type?: string; version?: string; ok?: boolean; status?: string };
+      if (data?.type === "GC_EXT_READY" && data.version) {
+        setExtVersion(data.version);
+      }
+      if (data?.type === "GC_FILL_STATUS") {
+        if (data.status === "done") setFillStatus("המילוי הסתיים באתר הרשת.");
+        if (data.status === "cancelled") setFillStatus("מילוי העגלה בוטל.");
+        if (data.ok === false && data.status !== "cancelled") {
+          setFillStatus("לא ניתן להתחיל את מילוי העגלה.");
+        }
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
   }, []);
 
   useEffect(() => {
@@ -396,6 +457,19 @@ export default function GroceryApp() {
   const lockedComparison = comparison.filter((store) => !store.available);
   const productCount = basketProductCount(basket);
 
+  const handleFillCart = (storeId: FillableStoreId, items: FillCartItem[]) => {
+    const version = extVersion || document.documentElement.dataset.gcExtVersion || null;
+    if (version && !isMobileClient()) {
+      window.postMessage(
+        { type: "GC_FILL_CART", storeId, items },
+        window.location.origin,
+      );
+      setFillStatus(`פותח את ${STORE_FILL_NAMES[storeId]} וממלא ${items.length} מוצרים...`);
+      return;
+    }
+    setFillTarget({ storeId, items });
+  };
+
   return (
     <div className="mx-auto min-h-screen max-w-6xl px-4 py-4 sm:px-6">
       <header className="sticky top-0 z-20 mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-sm">
@@ -451,6 +525,16 @@ export default function GroceryApp() {
             {toast}
           </div>
         )}
+        {fillStatus ? (
+          <div
+            role="status"
+            aria-live="polite"
+            data-fill-cart-status
+            className="toast-in mt-3 rounded-full bg-[var(--accent-soft)] px-4 py-2 text-center text-sm font-medium text-[var(--accent)]"
+          >
+            {fillStatus}
+          </div>
+        ) : null}
         {statusOpen && status && (
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
             {status.stores.map((store) => (
@@ -665,6 +749,7 @@ export default function GroceryApp() {
                     onToggle={() =>
                       setExpanded((current) => (current === store.storeId ? null : store.storeId))
                     }
+                    onFillCart={handleFillCart}
                   />
                 ))}
                 {lockedComparison.length > 0 && (
@@ -683,6 +768,7 @@ export default function GroceryApp() {
                               current === store.storeId ? null : store.storeId,
                             )
                           }
+                          onFillCart={handleFillCart}
                         />
                       ))}
                     </div>
@@ -695,6 +781,14 @@ export default function GroceryApp() {
           <ChpPanel basket={namedBasket} address={chpAddress} onAddressChange={setChpAddress} />
         )}
       </section>
+
+      {fillTarget ? (
+        <FillCartModal
+          storeId={fillTarget.storeId}
+          items={fillTarget.items}
+          onClose={() => setFillTarget(null)}
+        />
+      ) : null}
 
       <footer className="mt-8 pb-6 text-xs text-[var(--muted)]">
         מחירי משלוח אונליין נלקחים מקבצי שקיפות המחירים הרשמיים של הרשתות. מחירי סניפים פיזיים

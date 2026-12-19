@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildRamiLevyCartPayload,
+  fillCartButtonLabel,
+  mergeRamiLevyCartItems,
+  shufersalSearchQueries,
+  shufersalSearchQuery,
+  storeSearchUrl,
+} from "../src/lib/fill-cart";
+
+describe("Shufersal barcode-to-search-query helper", () => {
+  it("keeps the full barcode and strips a 72900000 prefix", () => {
+    expect(shufersalSearchQueries("7290000066318")).toEqual(["7290000066318", "66318"]);
+    expect(shufersalSearchQueries("7290000042435")).toEqual(["7290000042435", "42435"]);
+    expect(shufersalSearchQuery("7290000066318")).toBe("66318");
+    expect(shufersalSearchQuery("7290000042435")).toBe("42435");
+  });
+
+  it("leaves barcodes without the 72900000 prefix unchanged", () => {
+    expect(shufersalSearchQueries("7290014940901")).toEqual(["7290014940901"]);
+    expect(shufersalSearchQuery("7290014940901")).toBe("7290014940901");
+  });
+});
+
+describe("store deep-link URL builders", () => {
+  it("builds Carrefour, Rami Levy, and Shufersal search URLs", () => {
+    expect(storeSearchUrl("carrefour", "7290000066318")).toBe(
+      "https://www.carrefour.co.il/search/7290000066318",
+    );
+    expect(storeSearchUrl("rami-levy", "7290000066318")).toBe(
+      "https://www.rami-levy.co.il/he/online/search?q=7290000066318",
+    );
+    expect(storeSearchUrl("shufersal", "7290000066318")).toBe(
+      "https://www.shufersal.co.il/online/he/search?text=66318",
+    );
+    expect(storeSearchUrl("shufersal", "7290014940901")).toBe(
+      "https://www.shufersal.co.il/online/he/search?text=7290014940901",
+    );
+  });
+
+  it("labels fill buttons with the short store name", () => {
+    expect(fillCartButtonLabel("carrefour")).toBe("מלא עגלה בקרפור");
+    expect(fillCartButtonLabel("rami-levy")).toBe("מלא עגלה ברמי לוי");
+    expect(fillCartButtonLabel("shufersal")).toBe("מלא עגלה בשופרסל");
+  });
+});
+
+describe("Rami Levy cart-merge payload builder", () => {
+  it("preserves existing cart items and formats quantities as N.00", () => {
+    const merged = mergeRamiLevyCartItems(
+      { "164854": "1.00", "393721": 2 },
+      [
+        { id: 398173, qty: 2 },
+        { id: "164854", qty: 1 },
+      ],
+    );
+    expect(merged).toEqual({
+      "164854": "2.00",
+      "393721": "2.00",
+      "398173": "2.00",
+    });
+
+    const payload = buildRamiLevyCartPayload("331", merged, "2026-12-19T00:00:00.000Z");
+    expect(payload).toEqual({
+      store: "331",
+      storeByDefault: true,
+      isClub: 0,
+      supplyAt: "2026-12-19T00:00:00.000Z",
+      items: merged,
+      meta: null,
+    });
+    expect(payload.items["398173"]).toBe("2.00");
+  });
+});
