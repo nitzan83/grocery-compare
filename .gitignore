@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# raw Price Transparency Law dumps (compiled catalog lives in data/)
+/uploads/
+*.xml.gz
