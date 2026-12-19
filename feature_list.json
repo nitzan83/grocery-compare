@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "features": [
+    { "id": "feeds", "title": "Official online PriceFull/PromoFull ingestion", "status": "done" },
+    { "id": "matching", "title": "Strict barcode matching and Hebrew units", "status": "done" },
+    { "id": "promos", "title": "Active non-club promo pricing", "status": "done" },
+    { "id": "ranking", "title": "True totals with delivery fees and coverage tiers", "status": "done" },
+    { "id": "ui", "title": "Hebrew RTL search, basket, and comparison", "status": "done" },
+    { "id": "sync-workflow", "title": "Daily GitHub Actions price sync", "status": "done" }
+  ]
+}

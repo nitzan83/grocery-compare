@@ -1,0 +1,475 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+type BasketItem = { barcode: string; qty: number; name?: string };
+
+type SearchHit = {
+  barcode: string;
+  name: string;
+  manufacturer: string;
+  unitDisplay: string;
+  chainCount: number;
+  lowestPrice: number | null;
+};
+
+type StatusStore = {
+  id: string;
+  nameHe: string;
+  ok: boolean;
+  itemCount: number;
+  promoCount: number;
+  error: string | null;
+};
+
+type ComparedLine = {
+  barcode: string;
+  name: string;
+  qty: number;
+  found: boolean;
+  regularUnit: number | null;
+  payableUnit: number | null;
+  payableTotal: number | null;
+  promoDescription: string | null;
+  clubPromoDescription: string | null;
+  unitPrice: number | null;
+  unitPriceLabel: string | null;
+};
+
+type StoreComparison = {
+  storeId: string;
+  nameHe: string;
+  coverage: number;
+  basketSize: number;
+  fullCoverage: boolean;
+  itemsSubtotal: number;
+  deliveryFee: number | null;
+  deliveryFeeStatus: "verified" | "estimated" | "unverified";
+  minOrder: number | null;
+  minOrderStatus: "verified" | "estimated" | "unverified";
+  belowMinOrder: boolean;
+  total: number | null;
+  savingsVsHighestComplete: number | null;
+  cheapestComplete: boolean;
+  missing: Array<{ barcode: string; name: string }>;
+  lines: ComparedLine[];
+  available: boolean;
+};
+
+const STORAGE_KEY = "grocery-compare-basket";
+
+function ils(value: number | null | undefined): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  return `${value.toFixed(2)} ₪`;
+}
+
+function feeLabel(status: StoreComparison["deliveryFeeStatus"]): string {
+  if (status === "verified") return "מאומת";
+  if (status === "estimated") return "הערכה";
+  return "לא אומת";
+}
+
+function parseBasketParam(raw: string | null): BasketItem[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((part) => {
+      const [barcode, qty] = part.split(":");
+      if (!barcode) return null;
+      return { barcode, qty: Math.max(1, Number(qty) || 1) };
+    })
+    .filter((item): item is BasketItem => Boolean(item));
+}
+
+function serializeBasket(items: BasketItem[]): string {
+  return items.map((item) => `${item.barcode}:${item.qty}`).join(",");
+}
+
+export default function GroceryApp() {
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [basket, setBasket] = useState<BasketItem[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [status, setStatus] = useState<{ syncedAt: string; stores: StatusStore[] } | null>(
+    null,
+  );
+  const [comparison, setComparison] = useState<StoreComparison[]>([]);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [compareError, setCompareError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = parseBasketParam(params.get("b"));
+    if (fromUrl.length > 0) {
+      setBasket(fromUrl);
+    } else {
+      try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        if (stored) setBasket(JSON.parse(stored) as BasketItem[]);
+      } catch {
+        /* ignore */
+      }
+    }
+    setHydrated(true);
+    fetch("/api/status")
+      .then((res) => res.json())
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(basket));
+    const params = new URLSearchParams(window.location.search);
+    if (basket.length > 0) params.set("b", serializeBasket(basket));
+    else params.delete("b");
+    const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}`;
+    window.history.replaceState(null, "", next);
+  }, [basket, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (basket.length === 0) {
+      setComparison([]);
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      fetch("/api/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: basket.map(({ barcode, qty }) => ({ barcode, qty })),
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) throw new Error("compare failed");
+          return res.json();
+        })
+        .then((data: { stores: StoreComparison[] }) => {
+          setComparison(data.stores);
+          setCompareError(null);
+        })
+        .catch(() => setCompareError("לא ניתן לחשב השוואה כרגע."));
+    }, 120);
+    return () => window.clearTimeout(handle);
+  }, [basket, hydrated]);
+
+  useEffect(() => {
+    if (query.trim().length < 2) {
+      setHits([]);
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      setSearching(true);
+      fetch(`/api/search?q=${encodeURIComponent(query.trim())}`)
+        .then((res) => res.json())
+        .then((data: { results: SearchHit[] }) => setHits(data.results ?? []))
+        .catch(() => setHits([]))
+        .finally(() => setSearching(false));
+    }, 160);
+    return () => window.clearTimeout(handle);
+  }, [query]);
+
+  const addItem = useCallback((hit: { barcode: string; name?: string }) => {
+    setBasket((prev) => {
+      const existing = prev.find((item) => item.barcode === hit.barcode);
+      if (existing) {
+        return prev.map((item) =>
+          item.barcode === hit.barcode ? { ...item, qty: item.qty + 1, name: hit.name ?? item.name } : item,
+        );
+      }
+      return [...prev, { barcode: hit.barcode, qty: 1, name: hit.name }];
+    });
+  }, []);
+
+  const changeQty = (barcode: string, delta: number) => {
+    setBasket((prev) =>
+      prev
+        .map((item) =>
+          item.barcode === barcode ? { ...item, qty: item.qty + delta } : item,
+        )
+        .filter((item) => item.qty > 0),
+    );
+  };
+
+  const loadSample = async () => {
+    const res = await fetch("/api/sample-basket");
+    const data = (await res.json()) as {
+      items: Array<{ barcode: string; qty: number; name: string }>;
+    };
+    setBasket(data.items.map((item) => ({ barcode: item.barcode, qty: item.qty, name: item.name })));
+  };
+
+  const syncedCount = status?.stores.filter((store) => store.ok).length ?? 0;
+  const freshness = status?.syncedAt
+    ? new Date(status.syncedAt).toLocaleString("he-IL")
+    : "טרם סונכרן";
+
+  const namedBasket = useMemo(() => {
+    return basket.map((item) => {
+      const line = comparison[0]?.lines.find((row) => row.barcode === item.barcode);
+      return { ...item, name: item.name || line?.name || item.barcode };
+    });
+  }, [basket, comparison]);
+
+  return (
+    <div className="mx-auto min-h-screen max-w-6xl px-4 py-4 sm:px-6">
+      <header className="mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-sm text-[var(--muted)]">Grocery Compare</p>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+              השוואת סל קניות אונליין
+            </h1>
+            <p className="mt-1 text-sm text-[var(--muted)]">עודכן לאחרונה: {freshness}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusOpen((open) => !open)}
+            className="rounded-full border border-[var(--line)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm font-medium text-[var(--accent)]"
+          >
+            כיסוי רשתות: {syncedCount}/{status?.stores.length ?? 10}
+          </button>
+        </div>
+        {statusOpen && status && (
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            {status.stores.map((store) => (
+              <div
+                key={store.id}
+                className="rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-sm"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{store.nameHe}</span>
+                  <span className={store.ok ? "text-[var(--accent)]" : "text-[var(--warn)]"}>
+                    {store.ok ? `${store.itemCount.toLocaleString("he-IL")} פריטים` : "לא זמין"}
+                  </span>
+                </div>
+                {!store.ok && store.error && (
+                  <p className="mt-1 text-xs text-[var(--muted)]">{store.error}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </header>
+
+      <section className="mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
+        <label className="mb-2 block text-sm font-medium" htmlFor="search">
+          חיפוש מוצר לפי שם, יצרן או ברקוד
+        </label>
+        <input
+          id="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="לדוגמה: חלב תנובה או 729000"
+          className="w-full rounded-xl border border-[var(--line)] bg-white px-3 py-3 outline-none ring-[var(--accent)] focus:ring-2"
+        />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={loadSample}
+            className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white"
+          >
+            סל שבועי לדוגמה
+          </button>
+          {basket.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setBasket([])}
+              className="rounded-full border border-[var(--line)] px-4 py-2 text-sm"
+            >
+              ניקוי הסל
+            </button>
+          )}
+        </div>
+        {searching && <p className="mt-3 text-sm text-[var(--muted)]">מחפש...</p>}
+        {hits.length > 0 && (
+          <ul className="mt-3 divide-y divide-[var(--line)] overflow-hidden rounded-xl border border-[var(--line)] bg-white">
+            {hits.map((hit) => (
+              <li key={hit.barcode} className="flex items-center justify-between gap-3 px-3 py-3">
+                <div>
+                  <p className="font-medium">{hit.name}</p>
+                  <p className="text-xs text-[var(--muted)]">
+                    {hit.manufacturer || "יצרן לא צוין"} · {hit.unitDisplay || "יחידה לא צוינה"} ·{" "}
+                    {hit.chainCount} רשתות · מ־{ils(hit.lowestPrice)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => addItem(hit)}
+                  className="shrink-0 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-sm font-medium text-[var(--accent)]"
+                >
+                  הוספה
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
+        <h2 className="mb-3 text-lg font-semibold">הסל שלי</h2>
+        {namedBasket.length === 0 ? (
+          <p className="text-sm text-[var(--muted)]">
+            הוסיפו מוצרים מהחיפוש או טענו סל שבועי לדוגמה כדי לראות השוואה אמיתית.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {namedBasket.map((item) => (
+              <li
+                key={item.barcode}
+                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-white px-3 py-2"
+              >
+                <div>
+                  <p className="font-medium">{item.name}</p>
+                  <p className="text-xs text-[var(--muted)]">{item.barcode}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="הפחתה"
+                    onClick={() => changeQty(item.barcode, -1)}
+                    className="h-8 w-8 rounded-full border border-[var(--line)]"
+                  >
+                    −
+                  </button>
+                  <span className="w-6 text-center">{item.qty}</span>
+                  <button
+                    type="button"
+                    aria-label="הוספה"
+                    onClick={() => changeQty(item.barcode, 1)}
+                    className="h-8 w-8 rounded-full border border-[var(--line)]"
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBasket((prev) => prev.filter((row) => row.barcode !== item.barcode))
+                    }
+                    className="text-sm text-[var(--warn)]"
+                  >
+                    הסרה
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-lg font-semibold">השוואת רשתות</h2>
+        {compareError && <p className="mb-3 text-sm text-[var(--warn)]">{compareError}</p>}
+        {basket.length === 0 ? (
+          <p className="text-sm text-[var(--muted)]">ההשוואה תופיע אחרי הוספת מוצרים לסל.</p>
+        ) : (
+          <div className="grid gap-3">
+            {comparison.map((store) => (
+              <article
+                key={store.storeId}
+                className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-lg font-semibold">{store.nameHe}</h3>
+                      {store.cheapestComplete && (
+                        <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs text-white">
+                          הכי זול
+                        </span>
+                      )}
+                      {!store.available && (
+                        <span className="rounded-full bg-stone-200 px-2 py-0.5 text-xs">
+                          אין נתונים חיים
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-sm text-[var(--muted)]">
+                      {store.coverage}/{store.basketSize} מוצרים נמצאו
+                      {store.fullCoverage ? " · כיסוי מלא" : " · כיסוי חלקי"}
+                    </p>
+                  </div>
+                  <div className="text-left">
+                    <p className="text-2xl font-bold">{ils(store.total)}</p>
+                    {store.savingsVsHighestComplete != null && store.savingsVsHighestComplete > 0 && (
+                      <p className="text-sm text-[var(--accent)]">
+                        חיסכון {ils(store.savingsVsHighestComplete)} מול הסל המלא היקר
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-3 grid gap-1 text-sm">
+                  <p>סכום מוצרים: {ils(store.itemsSubtotal)}</p>
+                  <p>
+                    דמי משלוח:{" "}
+                    {store.deliveryFee == null
+                      ? "לא ידוע / תלוי כתובת"
+                      : ils(store.deliveryFee)}{" "}
+                    <span className="text-[var(--muted)]">({feeLabel(store.deliveryFeeStatus)})</span>
+                  </p>
+                  {store.belowMinOrder && (
+                    <p className="text-[var(--warn)]">
+                      הסל נמוך ממינימום ההזמנה {ils(store.minOrder)} (
+                      {feeLabel(store.minOrderStatus)})
+                    </p>
+                  )}
+                </div>
+                {store.missing.length > 0 && (
+                  <p className="mt-2 text-sm text-[var(--warn)]">
+                    חסרים: {store.missing.map((item) => item.name).join(", ")}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="mt-3 text-sm font-medium text-[var(--accent)]"
+                  onClick={() =>
+                    setExpanded((current) => (current === store.storeId ? null : store.storeId))
+                  }
+                >
+                  {expanded === store.storeId ? "הסתרת פירוט" : "פירוט פריטים"}
+                </button>
+                {expanded === store.storeId && (
+                  <ul className="mt-3 space-y-2 text-sm">
+                    {store.lines.map((line) => (
+                      <li
+                        key={line.barcode}
+                        className="rounded-xl border border-[var(--line)] bg-white px-3 py-2"
+                      >
+                        <div className="flex justify-between gap-3">
+                          <span>{line.name}</span>
+                          <span>{line.found ? ils(line.payableTotal) : "חסר"}</span>
+                        </div>
+                        {line.found && (
+                          <p className="text-xs text-[var(--muted)]">
+                            מחיר רגיל {ils(line.regularUnit)}
+                            {line.promoDescription
+                              ? ` · מבצע: ${line.promoDescription} · אחרי הנחה ${ils(line.payableUnit)}`
+                              : ""}
+                            {line.clubPromoDescription
+                              ? ` · מבצע מועדון (לא חושב): ${line.clubPromoDescription}`
+                              : ""}
+                            {line.unitPrice != null && line.unitPriceLabel
+                              ? ` · ${ils(line.unitPrice)} ${line.unitPriceLabel}`
+                              : ""}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <footer className="mt-8 pb-6 text-xs text-[var(--muted)]">
+        המחירים נלקחים מקבצי שקיפות המחירים הרשמיים של הרשתות. אין כאן הזמנה או תשלום. דמי משלוח
+        מסומנים כמאומתים רק כשאומתו מול אתר הרשת.
+      </footer>
+    </div>
+  );
+}
