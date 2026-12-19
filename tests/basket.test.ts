@@ -4,6 +4,7 @@ import {
   basketProductCount,
   basketQty,
   changeBasketQty,
+  mergeBasketItems,
   type BasketItem,
 } from "../src/lib/basket";
 
@@ -35,5 +36,16 @@ describe("basket add / increment / decrement", () => {
     const removed = changeBasketQty(decremented, bamba.barcode, -1);
     expect(removed).toEqual([]);
     expect(basketQty(removed, bamba.barcode)).toBe(0);
+  });
+
+  it("merges pasted quantities into an existing basket without wiping items", () => {
+    const start: BasketItem[] = [{ barcode: bamba.barcode, qty: 1, name: bamba.name }];
+    const merged = mergeBasketItems(start, [
+      { barcode: bamba.barcode, qty: 2, name: bamba.name },
+      { barcode: "7290004127329", qty: 3, name: "קוטג 5%" },
+    ]);
+    expect(basketQty(merged, bamba.barcode)).toBe(3);
+    expect(basketQty(merged, "7290004127329")).toBe(3);
+    expect(merged).toHaveLength(2);
   });
 });
