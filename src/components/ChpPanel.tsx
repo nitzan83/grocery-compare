@@ -91,6 +91,14 @@ function BranchCard({
                   {line.promoPrice != null ? ` · מחיר מבצע ${ils(line.promoPrice)}` : ""}
                 </p>
               )}
+              {line.found && line.unitPriceText ? (
+                <span
+                  data-unit-price
+                  className="mt-1 inline-flex whitespace-nowrap rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                >
+                  {line.unitPriceText}
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -117,6 +125,7 @@ export default function ChpPanel({
   const [compareError, setCompareError] = useState<string | null>(null);
   const [result, setResult] = useState<ChpCompareResponse | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [chainFilter, setChainFilter] = useState<string | null>(null);
 
   useEffect(() => {
     setQuery(address?.label ?? "");
@@ -178,6 +187,7 @@ export default function ChpPanel({
         .then((data) => {
           setResult(data);
           setCompareError(data.message);
+          setChainFilter(null);
         })
         .catch(() => {
           setResult(null);
@@ -197,6 +207,19 @@ export default function ChpPanel({
       streetId: "",
     }));
   }, [cityChips]);
+
+  const chainChips = useMemo(() => {
+    const names = [
+      ...new Set((result?.branches ?? []).map((branch) => branch.chainName).filter(Boolean)),
+    ];
+    return names.sort((a, b) => a.localeCompare(b, "he"));
+  }, [result]);
+
+  const visibleBranches = useMemo(() => {
+    const branches = result?.branches ?? [];
+    if (!chainFilter) return branches;
+    return branches.filter((branch) => branch.chainName === chainFilter);
+  }, [result, chainFilter]);
 
   const selectSuggestion = async (suggestion: ChpAddressSuggestion) => {
     let chosen = suggestion;
@@ -300,12 +323,49 @@ export default function ChpPanel({
               · נשלף {new Date(result.fetchedAt).toLocaleString("he-IL")} · מחיר בסניף · ללא דמי משלוח
             </p>
           )}
-          {result && result.branches.length > 30 && (
+          {result && chainChips.length > 0 && (
+            <div
+              data-chp-chain-filters
+              className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+            >
+              <button
+                type="button"
+                data-chp-chain-chip="הכל"
+                onClick={() => setChainFilter(null)}
+                className={`shrink-0 rounded-full border px-3 py-1.5 text-sm ${
+                  chainFilter == null
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "border-[var(--line)] bg-white"
+                }`}
+              >
+                הכל
+              </button>
+              {chainChips.map((chain) => (
+                <button
+                  key={chain}
+                  type="button"
+                  data-chp-chain-chip={chain}
+                  onClick={() => setChainFilter(chain)}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-sm ${
+                    chainFilter === chain
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "border-[var(--line)] bg-white"
+                  }`}
+                >
+                  {chain}
+                </button>
+              ))}
+            </div>
+          )}
+          {visibleBranches.length > 30 && (
             <p className="text-sm text-[var(--muted)]">
-              מוצגים 30 הסניפים המובילים מתוך {result.branches.length}.
+              מוצגים 30 הסניפים המובילים מתוך {visibleBranches.length}.
             </p>
           )}
-          {result?.branches.slice(0, 30).map((branch) => (
+          {chainFilter && visibleBranches.length === 0 && (
+            <p className="text-sm text-[var(--muted)]">אין סניפים של {chainFilter} בתוצאות האלה.</p>
+          )}
+          {visibleBranches.slice(0, 30).map((branch) => (
             <BranchCard
               key={branch.branchId}
               branch={branch}

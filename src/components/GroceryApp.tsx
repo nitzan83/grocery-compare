@@ -22,6 +22,13 @@ import {
   type FillableStoreId,
   type FillCartItem,
 } from "@/lib/fill-cart";
+import {
+  clearUsualBasket,
+  loadUsualBasket,
+  saveUsualBasket,
+  usualBasketToItems,
+  type UsualBasketItem,
+} from "@/lib/usual-basket";
 
 type SearchHit = {
   barcode: string;
@@ -30,6 +37,7 @@ type SearchHit = {
   unitDisplay: string;
   chainCount: number;
   lowestPrice: number | null;
+  unitPriceText: string | null;
 };
 
 type StatusStore = {
@@ -53,6 +61,7 @@ type ComparedLine = {
   clubPromoDescription: string | null;
   unitPrice: number | null;
   unitPriceLabel: string | null;
+  unitPriceText: string | null;
 };
 
 type StoreComparison = {
@@ -153,6 +162,22 @@ function QtyStepper({
       </button>
     </div>
   );
+}
+
+function UnitPricePill({ text }: { text: string | null | undefined }) {
+  if (!text) return null;
+  return (
+    <span
+      data-unit-price
+      className="mt-1 inline-flex whitespace-nowrap rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+    >
+      {text}
+    </span>
+  );
+}
+
+function shortStoreName(nameHe: string): string {
+  return nameHe.replace(/\s*אונליין$/, "");
 }
 
 function isMobileClient(): boolean {
@@ -279,11 +304,11 @@ function StoreCard({
                   {line.clubPromoDescription
                     ? ` · מבצע מועדון (לא חושב): ${line.clubPromoDescription}`
                     : ""}
-                  {line.unitPrice != null && line.unitPriceLabel
-                    ? ` · ${ils(line.unitPrice)} ${line.unitPriceLabel}`
-                    : ""}
                 </p>
               )}
+              {line.found && line.unitPriceText ? (
+                <UnitPricePill text={line.unitPriceText} />
+              ) : null}
             </li>
           ))}
         </ul>
@@ -316,6 +341,8 @@ export default function GroceryApp() {
   } | null>(null);
   const [fillStatus, setFillStatus] = useState<string | null>(null);
   const [pasteListOpen, setPasteListOpen] = useState(false);
+  const [usualBasket, setUsualBasket] = useState<UsualBasketItem[] | null>(null);
+  const [comparisonInView, setComparisonInView] = useState(true);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -332,6 +359,7 @@ export default function GroceryApp() {
     }
     if (params.get("tab") === "chp") setTab("chp");
     setChpAddress(parseAddressParam(params));
+    setUsualBasket(loadUsualBasket());
     setHydrated(true);
     fetch("/api/status")
       .then((res) => res.json())
@@ -440,6 +468,17 @@ export default function GroceryApp() {
     return () => window.clearTimeout(handle);
   }, [toast]);
 
+  useEffect(() => {
+    const node = document.getElementById("comparison");
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setComparisonInView(Boolean(entry?.isIntersecting)),
+      { threshold: 0 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   const addItem = useCallback((hit: { barcode: string; name?: string }) => {
     setBasket((prev) => addBasketItem(prev, hit));
     if (hit.name) setToast(`נוסף לסל: ${hit.name}`);
@@ -467,16 +506,66 @@ export default function GroceryApp() {
     ? new Date(status.syncedAt).toLocaleString("he-IL")
     : "טרם סונכרן";
 
+  const liveComparison = useMemo(
+    () => comparison.filter((store) => store.available),
+    [comparison],
+  );
+  const lockedComparison = useMemo(
+    () => comparison.filter((store) => !store.available),
+    [comparison],
+  );
+  const productCount = basketProductCount(basket);
+
   const namedBasket = useMemo(() => {
     return basket.map((item) => {
-      const line = comparison[0]?.lines.find((row) => row.barcode === item.barcode);
-      return { ...item, name: item.name || line?.name || item.barcode };
+      const namedLine = comparison[0]?.lines.find((row) => row.barcode === item.barcode);
+      let unitPriceText: string | null = null;
+      let bestPayable: number | null = null;
+      for (const store of liveComparison) {
+        const line = store.lines.find((row) => row.barcode === item.barcode);
+        if (!line?.found || !line.unitPriceText || line.payableUnit == null) continue;
+        if (bestPayable == null || line.payableUnit < bestPayable) {
+          bestPayable = line.payableUnit;
+          unitPriceText = line.unitPriceText;
+        }
+      }
+      return {
+        ...item,
+        name: item.name || namedLine?.name || item.barcode,
+        unitPriceText,
+      };
     });
-  }, [basket, comparison]);
+  }, [basket, comparison, liveComparison]);
 
-  const liveComparison = comparison.filter((store) => store.available);
-  const lockedComparison = comparison.filter((store) => !store.available);
-  const productCount = basketProductCount(basket);
+  const cheapestLiveStore = useMemo(() => {
+    const complete = liveComparison.find((store) => store.cheapestComplete && store.total != null);
+    if (complete) return complete;
+    return liveComparison.find((store) => store.total != null) ?? null;
+  }, [liveComparison]);
+
+  const modalOpen = Boolean(fillTarget || pasteListOpen);
+  const showMobileBar =
+    hydrated && productCount >= 1 && !comparisonInView && !modalOpen;
+
+  const saveCurrentAsUsual = () => {
+    const saved = saveUsualBasket(basket);
+    if (saved.length === 0) return;
+    setUsualBasket(saved);
+    setToast("נשמר כסל קבוע");
+  };
+
+  const loadSavedUsualBasket = () => {
+    const saved = usualBasket ?? loadUsualBasket();
+    if (!saved?.length) return;
+    setBasket(usualBasketToItems(saved));
+    setToast("הסל הקבוע נטען");
+  };
+
+  const resetUsualBasket = () => {
+    clearUsualBasket();
+    setUsualBasket(null);
+    setToast("הסל הקבוע נמחק");
+  };
 
   const handleFillCart = (storeId: FillableStoreId, items: FillCartItem[]) => {
     const scriptVersion =
@@ -502,7 +591,11 @@ export default function GroceryApp() {
   };
 
   return (
-    <div className="mx-auto min-h-screen max-w-6xl px-4 py-4 sm:px-6">
+    <div
+      className={`mx-auto min-h-screen max-w-6xl px-4 py-4 sm:px-6 ${
+        showMobileBar ? "pb-28" : ""
+      }`}
+    >
       <header className="sticky top-0 z-20 mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
@@ -664,6 +757,7 @@ export default function GroceryApp() {
                       {hit.manufacturer || "יצרן לא צוין"} · {hit.unitDisplay || "יחידה לא צוינה"} ·{" "}
                       {hit.chainCount} רשתות · מ־{ils(hit.lowestPrice)}
                     </p>
+                    <UnitPricePill text={hit.unitPriceText} />
                     {inBasket && (
                       <p className="mt-0.5 text-xs font-semibold text-[var(--accent)]">בסל</p>
                     )}
@@ -695,7 +789,42 @@ export default function GroceryApp() {
         id="basket"
         className="mb-5 scroll-mt-28 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4"
       >
-        <h2 className="mb-3 text-lg font-semibold">הסל שלי</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">הסל שלי</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {basket.length > 0 && (
+              <button
+                type="button"
+                data-save-usual-basket
+                onClick={saveCurrentAsUsual}
+                className="rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)]"
+              >
+                שמור כסל קבוע
+              </button>
+            )}
+            {hydrated && usualBasket && usualBasket.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  data-load-usual-basket
+                  onClick={loadSavedUsualBasket}
+                  className="rounded-full border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-medium"
+                >
+                  טען סל קבוע
+                </button>
+                <button
+                  type="button"
+                  data-clear-usual-basket
+                  aria-label="מחיקת הסל הקבוע"
+                  onClick={resetUsualBasket}
+                  className="rounded-full border border-[var(--line)] px-2 py-1.5 text-xs text-[var(--muted)]"
+                >
+                  ×
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
         {namedBasket.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">
             הוסיפו מוצרים מהחיפוש, הדביקו רשימה מוואטסאפ, או טענו סל שבועי לדוגמה כדי לראות השוואה
@@ -707,16 +836,17 @@ export default function GroceryApp() {
               <li
                 key={item.barcode}
                 data-basket-item={item.barcode}
-                className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-white px-3 py-2"
+                className="flex flex-col gap-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <ProductImage barcode={item.barcode} name={item.name} size="md" />
                   <div className="min-w-0">
                     <p className="font-medium">{item.name}</p>
                     <p className="text-xs text-[var(--muted)]">{item.barcode}</p>
+                    <UnitPricePill text={item.unitPriceText} />
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center justify-end gap-2">
                   <QtyStepper
                     qty={item.qty}
                     onDecrement={() => changeQty(item.barcode, -1)}
@@ -846,6 +976,32 @@ export default function GroceryApp() {
         נלקחים מ-CHP ומוצגים ללא דמי משלוח. אין כאן הזמנה או תשלום. דמי משלוח מסומנים כמאומתים רק
         כשאומתו מול אתר הרשת.
       </footer>
+
+      {showMobileBar ? (
+        <div
+          data-mobile-basket-bar
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--card)]/95 px-3 pt-2 shadow-[0_-8px_24px_rgba(28,25,23,0.08)] backdrop-blur md:hidden pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 pb-2">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">בסל: {productCount} מוצרים</p>
+              <p className="truncate text-xs text-[var(--muted)]">
+                {cheapestLiveStore?.total != null
+                  ? `הכי זול: ${shortStoreName(cheapestLiveStore.nameHe)} · ${ils(cheapestLiveStore.total)}`
+                  : "מחשב השוואה..."}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-mobile-jump-comparison
+              onClick={() => scrollToId("comparison")}
+              className="shrink-0 rounded-full bg-[var(--accent)] px-3 py-2 text-sm font-semibold text-white"
+            >
+              להשוואה ↓
+            </button>
+          </div>
+        </div>
+      ) : null}
 
     </div>
   );

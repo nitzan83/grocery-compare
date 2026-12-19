@@ -1,5 +1,6 @@
 import { loadDataset } from "./dataset";
 import { digitsOnly, isSearchableBarcode, stripLeadingZeros } from "./matching";
+import { formatUnitPrice } from "./unit-price";
 import { parseHebrewUnit } from "./units";
 
 export type SearchHit = {
@@ -9,6 +10,7 @@ export type SearchHit = {
   unitDisplay: string;
   chainCount: number;
   lowestPrice: number | null;
+  unitPriceText: string | null;
 };
 
 export function searchProducts(query: string, limit = 20): SearchHit[] {
@@ -47,6 +49,11 @@ export function searchProducts(query: string, limit = 20): SearchHit[] {
       unitDisplay: unit.display,
       chainCount,
       lowestPrice: lowest,
+      unitPriceText: formatUnitPrice({
+        price: lowest,
+        unitValue: product.q,
+        unitType: product.u,
+      }),
     });
   }
 
