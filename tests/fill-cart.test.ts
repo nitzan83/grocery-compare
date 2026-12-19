@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_FILL_URL_LENGTH,
   buildRamiLevyCartPayload,
+  buildStoreFillUrl,
+  decodeFillHashPayload,
+  encodeFillHashPayload,
   fillCartButtonLabel,
   mergeRamiLevyCartItems,
+  parseFillHash,
   shufersalSearchQueries,
   shufersalSearchQuery,
   storeSearchUrl,
@@ -70,5 +75,71 @@ describe("Rami Levy cart-merge payload builder", () => {
       meta: null,
     });
     expect(payload.items["398173"]).toBe("2.00");
+  });
+});
+
+describe("#gc_fill= base64url payload", () => {
+  const hebrewItems = [
+    { barcode: "7290000066318", name: "חלב תנובה 3%", qty: 2 },
+    { barcode: "7290014940901", name: "קוטג' תנובה 5%", qty: 1 },
+  ];
+
+  it("round-trips Hebrew product names through encode and decode", () => {
+    const encoded = encodeFillHashPayload({ storeId: "carrefour", items: hebrewItems });
+    expect(encoded).toBeTruthy();
+    expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(decodeFillHashPayload(encoded!)).toEqual({
+      storeId: "carrefour",
+      items: hebrewItems,
+    });
+    expect(parseFillHash(`#gc_fill=${encoded}`)).toEqual({
+      storeId: "carrefour",
+      items: hebrewItems,
+    });
+  });
+
+  it("builds a store URL that stays within the safe length limit", () => {
+    const url = buildStoreFillUrl("rami-levy", hebrewItems);
+    expect(url).toMatch(
+      /^https:\/\/www\.rami-levy\.co\.il\/he\/online\/market#gc_fill=[A-Za-z0-9_-]+$/,
+    );
+    expect(url!.length).toBeLessThanOrEqual(MAX_FILL_URL_LENGTH);
+    expect(parseFillHash(new URL(url!).hash)).toEqual({
+      storeId: "rami-levy",
+      items: hebrewItems,
+    });
+  });
+
+  it("rejects malformed payloads", () => {
+    expect(decodeFillHashPayload("")).toBeNull();
+    expect(decodeFillHashPayload("!!!")).toBeNull();
+    expect(decodeFillHashPayload("abc")).toBeNull();
+    expect(encodeFillHashPayload({ storeId: "wolt", items: hebrewItems })).toBeNull();
+    expect(parseFillHash("#other=abc")).toBeNull();
+    expect(parseFillHash("#gc_fill=")).toBeNull();
+    expect(
+      decodeFillHashPayload(
+        Buffer.from(JSON.stringify({ storeId: "shufersal", items: [] }), "utf8")
+          .toString("base64url"),
+      ),
+    ).toBeNull();
+    expect(
+      decodeFillHashPayload(
+        Buffer.from(
+          JSON.stringify({
+            storeId: "shufersal",
+            items: [{ barcode: "", name: "חסר ברקוד", qty: 1 }],
+          }),
+          "utf8",
+        ).toString("base64url"),
+      ),
+    ).toBeNull();
+    expect(
+      decodeFillHashPayload(
+        Buffer.from(JSON.stringify({ storeId: "shufersal", items: [{ name: "בלי ברקוד", qty: 1 }] }), "utf8")
+          .toString("base64url"),
+      ),
+    ).toBeNull();
+    expect(encodeFillHashPayload({ storeId: "carrefour", items: [{ barcode: "1", qty: 0 }] })).toBeNull();
   });
 });

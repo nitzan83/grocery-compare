@@ -8,6 +8,7 @@
     { "id": "ui", "title": "Hebrew RTL search, basket, and comparison", "status": "done" },
     { "id": "sync-workflow", "title": "Daily GitHub Actions price sync", "status": "done" },
     { "id": "chp-instore", "title": "CHP in-store branch comparison, separate from online delivery", "status": "done" },
-    { "id": "fill-cart", "title": "1-click Chrome extension cart fill for Carrefour, Rami Levy, and Shufersal", "status": "done" }
+    { "id": "fill-cart", "title": "1-click Chrome extension cart fill for Carrefour, Rami Levy, and Shufersal", "status": "done" },
+    { "id": "ios-userscript", "title": "iOS Safari Userscript cart fill via Userscripts for Carrefour, Rami Levy, and Shufersal", "status": "done" }
   ]
 }

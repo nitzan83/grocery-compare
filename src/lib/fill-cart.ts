@@ -22,7 +22,11 @@ export const STORE_HOME_URLS: Record<FillableStoreId, string> = {
 };
 
 export const EXTENSION_DOWNLOAD_PATH = "/downloads/grocery-compare-extension.zip";
+export const USERSCRIPT_DOWNLOAD_PATH = "/downloads/grocery-compare.user.js";
+export const USERSCRIPTS_APP_STORE_URL = "https://apps.apple.com/app/userscripts/id1463298887";
 export const GROCERY_COMPARE_URL = "https://grocery-compare-xi-virid.vercel.app/";
+export const FILL_HASH_KEY = "gc_fill";
+export const MAX_FILL_URL_LENGTH = 8192;
 
 export function isFillableStoreId(value: string): value is FillableStoreId {
   return (FILLABLE_STORE_IDS as readonly string[]).includes(value);
@@ -145,4 +149,86 @@ export function sanitizeFillItems(items: unknown): FillCartItem[] | null {
     });
   }
   return cleaned;
+}
+
+export type FillHashPayload = {
+  storeId: FillableStoreId;
+  items: FillCartItem[];
+};
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+export function encodeBase64Url(text: string): string {
+  return bytesToBase64(new TextEncoder().encode(text))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+export function decodeBase64Url(encoded: string): string | null {
+  if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) return null;
+  const padded = encoded.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((encoded.length + 3) % 4);
+  try {
+    return new TextDecoder().decode(base64ToBytes(padded));
+  } catch {
+    return null;
+  }
+}
+
+export function encodeFillHashPayload(payload: { storeId: string; items: unknown }): string | null {
+  if (!isFillableStoreId(payload.storeId)) return null;
+  const items = sanitizeFillItems(payload.items);
+  if (!items) return null;
+  return encodeBase64Url(JSON.stringify({ storeId: payload.storeId, items }));
+}
+
+export function decodeFillHashPayload(encoded: string): FillHashPayload | null {
+  const json = decodeBase64Url(encoded);
+  if (!json) return null;
+  try {
+    const parsed = JSON.parse(json) as { storeId?: unknown; items?: unknown };
+    if (!parsed || typeof parsed !== "object") return null;
+    if (typeof parsed.storeId !== "string" || !isFillableStoreId(parsed.storeId)) return null;
+    const items = sanitizeFillItems(parsed.items);
+    if (!items) return null;
+    return { storeId: parsed.storeId, items };
+  } catch {
+    return null;
+  }
+}
+
+export function parseFillHash(hash: string): FillHashPayload | null {
+  const raw = String(hash || "");
+  const trimmed = raw.startsWith("#") ? raw.slice(1) : raw;
+  const prefix = `${FILL_HASH_KEY}=`;
+  if (!trimmed.startsWith(prefix)) return null;
+  const token = trimmed.slice(prefix.length).split("&")[0] ?? "";
+  return decodeFillHashPayload(token);
+}
+
+export function buildStoreFillUrl(storeId: FillableStoreId, items: FillCartItem[]): string | null {
+  const cleaned = sanitizeFillItems(items);
+  if (!cleaned) return null;
+  const attempts: FillCartItem[][] = [
+    cleaned,
+    cleaned.map((item) => ({ barcode: item.barcode, name: item.barcode, qty: item.qty })),
+  ];
+  for (const attempt of attempts) {
+    const encoded = encodeFillHashPayload({ storeId, items: attempt });
+    if (!encoded) continue;
+    const url = `${STORE_HOME_URLS[storeId]}#${FILL_HASH_KEY}=${encoded}`;
+    if (url.length <= MAX_FILL_URL_LENGTH) return url;
+  }
+  return null;
 }

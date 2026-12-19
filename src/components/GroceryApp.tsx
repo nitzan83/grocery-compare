@@ -307,6 +307,7 @@ export default function GroceryApp() {
   const [chpAddress, setChpAddress] = useState<ChpAddress | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [extVersion, setExtVersion] = useState<string | null>(null);
+  const [userscriptVersion, setUserscriptVersion] = useState<string | null>(null);
   const [fillTarget, setFillTarget] = useState<{
     storeId: FillableStoreId;
     items: FillCartItem[];
@@ -336,6 +337,8 @@ export default function GroceryApp() {
 
     const detected = document.documentElement.dataset.gcExtVersion;
     if (detected) setExtVersion(detected);
+    const detectedUserscript = document.documentElement.dataset.gcUserscriptVersion;
+    if (detectedUserscript) setUserscriptVersion(detectedUserscript);
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window) return;
       if (event.origin !== window.location.origin) return;
@@ -343,16 +346,31 @@ export default function GroceryApp() {
       if (data?.type === "GC_EXT_READY" && data.version) {
         setExtVersion(data.version);
       }
+      if (data?.type === "GC_USERSCRIPT_READY" && data.version) {
+        setUserscriptVersion(data.version);
+      }
       if (data?.type === "GC_FILL_STATUS") {
         if (data.status === "done") setFillStatus("המילוי הסתיים באתר הרשת.");
         if (data.status === "cancelled") setFillStatus("מילוי העגלה בוטל.");
+        if (data.status === "running") {
+          setFillStatus("פותח את אתר הרשת וממלא את העגלה...");
+        }
         if (data.ok === false && data.status !== "cancelled") {
           setFillStatus("לא ניתן להתחיל את מילוי העגלה.");
         }
       }
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    const readyTimer = window.setTimeout(() => {
+      const lateExt = document.documentElement.dataset.gcExtVersion;
+      if (lateExt) setExtVersion(lateExt);
+      const lateUserscript = document.documentElement.dataset.gcUserscriptVersion;
+      if (lateUserscript) setUserscriptVersion(lateUserscript);
+    }, 250);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.clearTimeout(readyTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -458,6 +476,16 @@ export default function GroceryApp() {
   const productCount = basketProductCount(basket);
 
   const handleFillCart = (storeId: FillableStoreId, items: FillCartItem[]) => {
+    const scriptVersion =
+      userscriptVersion || document.documentElement.dataset.gcUserscriptVersion || null;
+    if (scriptVersion) {
+      window.postMessage(
+        { type: "GC_FILL_CART_USERSCRIPT", storeId, items },
+        window.location.origin,
+      );
+      setFillStatus(`פותח את ${STORE_FILL_NAMES[storeId]} וממלא ${items.length} מוצרים...`);
+      return;
+    }
     const version = extVersion || document.documentElement.dataset.gcExtVersion || null;
     if (version && !isMobileClient()) {
       window.postMessage(
