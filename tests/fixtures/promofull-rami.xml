@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Root>
+  <ChainId>7290058140886</ChainId>
+  <StoreId>039</StoreId>
+  <Promotions>
+    <Promotion>
+      <PromotionId>910371539</PromotionId>
+      <PromotionDescription>פופקורן למיקרו 2 יח' ב-20 ש"ח</PromotionDescription>
+      <PromotionStartDate>2026-12-16</PromotionStartDate>
+      <PromotionEndDate>2027-01-31</PromotionEndDate>
+      <RewardType>1</RewardType>
+      <DiscountRate>0.00</DiscountRate>
+      <MinQty>2</MinQty>
+      <DiscountedPrice>20</DiscountedPrice>
+      <AdditionalRestrictions>
+        <AdditionalIsCoupon>0</AdditionalIsCoupon>
+        <Clubs>
+          <ClubId>0</ClubId>
+        </Clubs>
+      </AdditionalRestrictions>
+      <PromotionItems>
+        <Item>
+          <ItemCode>7290020661005</ItemCode>
+        </Item>
+      </PromotionItems>
+    </Promotion>
+    <Promotion>
+      <PromotionId>1</PromotionId>
+      <PromotionDescription>מבצע מועדון</PromotionDescription>
+      <PromotionStartDate>2026-12-01</PromotionStartDate>
+      <PromotionEndDate>2027-01-01</PromotionEndDate>
+      <MinQty>1</MinQty>
+      <DiscountedPrice>5</DiscountedPrice>
+      <AdditionalRestrictions>
+        <AdditionalIsCoupon>0</AdditionalIsCoupon>
+        <Clubs>
+          <ClubId>2</ClubId>
+        </Clubs>
+      </AdditionalRestrictions>
+      <PromotionItems>
+        <Item>
+          <ItemCode>7290000060214</ItemCode>
+        </Item>
+      </PromotionItems>
+    </Promotion>
+  </Promotions>
+</Root>

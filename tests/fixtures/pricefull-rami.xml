@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Root>
+  <ChainId>7290058140886</ChainId>
+  <StoreId>039</StoreId>
+  <Items>
+    <Item>
+      <PriceUpdateDate>2026-12-19 05:31:00</PriceUpdateDate>
+      <ItemCode>7290000060214</ItemCode>
+      <ItemNm>חלב תנובה 3% שומן</ItemNm>
+      <ManufacturerName>תנובה</ManufacturerName>
+      <UnitQty>ליטר</UnitQty>
+      <Quantity>1</Quantity>
+      <UnitOfMeasure>1 ליטר</UnitOfMeasure>
+      <bIsWeighted>0</bIsWeighted>
+      <QtyInPackage>1</QtyInPackage>
+      <ItemPrice>6.90</ItemPrice>
+      <UnitOfMeasurePrice>6.90</UnitOfMeasurePrice>
+      <ItemStatus>1</ItemStatus>
+    </Item>
+  </Items>
+</Root>
