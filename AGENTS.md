@@ -6,6 +6,7 @@
 - Lint: `npm run lint`
 - Typecheck: `npm run typecheck`
 - Build: `npm run build`
+- Build Chrome extension zip: `npm run build:extension`
 - Sync live feeds: `npm run sync:prices`
 - Sync with local PriceFull/PromoFull dumps: `npm run sync:prices -- --local-feeds uploads/`
 

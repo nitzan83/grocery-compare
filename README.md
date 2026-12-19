@@ -9,5 +9,8 @@ npm install
 npm run sync:prices
 # Optional: ingest official dumps named <storeId>-<branchId>-pricefull.xml.gz
 npm run sync:prices -- --local-feeds uploads/
+npm run build:extension
 npm run dev
 ```
+
+מילוי עגלה בקליק לקרפור, רמי לוי ושופרסל זמין מכפתור **מלא עגלה** בכרטיס הרשת. בדסקטופ Chrome אפשר להתקין את התוסף מ־`/downloads/grocery-compare-extension.zip`. התוסף ממלא רק את העגלה בלשונית המחוברת — בלי קופה, תשלום או שליחת הזמנה.
