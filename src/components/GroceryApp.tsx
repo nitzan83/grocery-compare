@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ChpPanel from "@/components/ChpPanel";
 import CoupleListPanel from "@/components/CoupleListPanel";
+import DeliverySlotBar, { type DeliveryAddressForm } from "@/components/DeliverySlotBar";
 import FillCartModal from "@/components/FillCartModal";
 import PasteListModal from "@/components/PasteListModal";
 import ProductImage from "@/components/ProductImage";
@@ -50,6 +51,13 @@ import {
 } from "@/lib/couple-list-client";
 import { isValidCoupleListToken } from "@/lib/couple-list-token";
 import type { CoupleList, CoupleListOp } from "@/lib/couple-list-store";
+import { DELIVERY_ADDRESS_STORAGE_KEY } from "@/lib/delivery-slots/address";
+import { fastestSortValue } from "@/lib/delivery-slots/ui";
+import {
+  isDeliveryStoreId,
+  type DeliverySlotsResponse,
+  type StoreDeliveryResult,
+} from "@/lib/delivery-slots/types";
 
 type SearchHit = {
   barcode: string;
@@ -207,6 +215,16 @@ export default function GroceryApp() {
   const [coupleCreating, setCoupleCreating] = useState(false);
   const [coupleSynced, setCoupleSynced] = useState(false);
   const [coupleError, setCoupleError] = useState<string | null>(null);
+  const [deliveryForm, setDeliveryForm] = useState<DeliveryAddressForm>({
+    city: "",
+    street: "",
+    houseNumber: "",
+  });
+  const [deliveryResult, setDeliveryResult] = useState<DeliverySlotsResponse | null>(null);
+  const [deliveryLoading, setDeliveryLoading] = useState(false);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
+  const [hideUncovered, setHideUncovered] = useState(false);
+  const [storeSort, setStoreSort] = useState<"cheap" | "fast">("cheap");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -224,6 +242,19 @@ export default function GroceryApp() {
     if (params.get("tab") === "chp") setTab("chp");
     setChpAddress(parseAddressParam(params));
     setUsualBasket(loadUsualBasket());
+    try {
+      const storedAddress = localStorage.getItem(DELIVERY_ADDRESS_STORAGE_KEY);
+      if (storedAddress) {
+        const parsed = JSON.parse(storedAddress) as Partial<DeliveryAddressForm>;
+        setDeliveryForm({
+          city: typeof parsed.city === "string" ? parsed.city : "",
+          street: typeof parsed.street === "string" ? parsed.street : "",
+          houseNumber: typeof parsed.houseNumber === "string" ? parsed.houseNumber : "",
+        });
+      }
+    } catch {
+      /* ignore */
+    }
     const listFromUrl = params.get("list");
     const storedList = loadCoupleListToken();
     const nextToken = isValidCoupleListToken(listFromUrl)
@@ -521,10 +552,26 @@ export default function GroceryApp() {
     const ranked = rankStoresWithSubstitutes(comparison, substituteChoices, swapChoices);
     return refreshCompleteBadges(ranked.map((store) => ({ ...store })));
   }, [comparison, substituteChoices, swapChoices]);
-  const liveComparison = useMemo(
-    () => rankedComparison.filter((store) => store.available),
-    [rankedComparison],
-  );
+  const liveComparison = useMemo(() => {
+    const live = rankedComparison.filter((store) => store.available);
+    const visible =
+      hideUncovered && deliveryResult
+        ? live.filter((store) => {
+            if (!isDeliveryStoreId(store.storeId)) return true;
+            return deliveryResult.stores[store.storeId]?.status !== "not_covered";
+          })
+        : live;
+    if (storeSort !== "fast" || !deliveryResult) return visible;
+    return [...visible].sort((a, b) => {
+      const aScore = isDeliveryStoreId(a.storeId)
+        ? fastestSortValue(deliveryResult.stores[a.storeId])
+        : Number.POSITIVE_INFINITY;
+      const bScore = isDeliveryStoreId(b.storeId)
+        ? fastestSortValue(deliveryResult.stores[b.storeId])
+        : Number.POSITIVE_INFINITY;
+      return aScore - bScore;
+    });
+  }, [rankedComparison, hideUncovered, deliveryResult, storeSort]);
   const lockedComparison = useMemo(
     () => rankedComparison.filter((store) => !store.available),
     [rankedComparison],
@@ -587,6 +634,49 @@ export default function GroceryApp() {
     clearUsualBasket();
     setUsualBasket(null);
     setToast("הסל הקבוע נמחק");
+  };
+
+  const persistDeliveryForm = (next: DeliveryAddressForm) => {
+    setDeliveryForm(next);
+    try {
+      localStorage.setItem(DELIVERY_ADDRESS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const checkDeliverySlots = async (refresh = false) => {
+    if (!deliveryForm.city.trim()) {
+      setDeliveryError("יש להזין עיר");
+      return;
+    }
+    persistDeliveryForm(deliveryForm);
+    setDeliveryLoading(true);
+    setDeliveryError(null);
+    try {
+      const res = await fetch("/api/delivery-slots", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          city: deliveryForm.city.trim(),
+          street: deliveryForm.street.trim() || undefined,
+          houseNumber: deliveryForm.houseNumber.trim() || undefined,
+          refresh,
+        }),
+      });
+      const data = (await res.json()) as DeliverySlotsResponse & { error?: string };
+      if (!res.ok) throw new Error(data.error || "lookup failed");
+      setDeliveryResult(data);
+    } catch {
+      setDeliveryError("לא ניתן לבדוק זמני משלוח כרגע.");
+    } finally {
+      setDeliveryLoading(false);
+    }
+  };
+
+  const deliveryForStore = (storeId: string): StoreDeliveryResult | null => {
+    if (!deliveryResult || !isDeliveryStoreId(storeId)) return null;
+    return deliveryResult.stores[storeId] ?? null;
   };
 
   const handleFillCart = (storeId: FillableStoreId, items: FillCartItem[]) => {
@@ -1023,6 +1113,43 @@ export default function GroceryApp() {
         {tab === "online" ? (
           <>
             <h3 className="mb-3 text-base font-semibold">השוואת רשתות</h3>
+            <DeliverySlotBar
+              value={deliveryForm}
+              loading={deliveryLoading}
+              error={deliveryError}
+              hideUncovered={hideUncovered}
+              onChange={persistDeliveryForm}
+              onCheck={() => void checkDeliverySlots(false)}
+              onHideUncoveredChange={setHideUncovered}
+            />
+            {deliveryResult ? (
+              <div className="mb-3 flex flex-wrap gap-2" data-delivery-sort>
+                <button
+                  type="button"
+                  data-sort-cheap
+                  onClick={() => setStoreSort("cheap")}
+                  className={`rounded-full border px-3 py-1.5 text-sm ${
+                    storeSort === "cheap"
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "border-[var(--line)] bg-white"
+                  }`}
+                >
+                  הכי זול
+                </button>
+                <button
+                  type="button"
+                  data-sort-fast
+                  onClick={() => setStoreSort("fast")}
+                  className={`rounded-full border px-3 py-1.5 text-sm ${
+                    storeSort === "fast"
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "border-[var(--line)] bg-white"
+                  }`}
+                >
+                  הכי מהיר
+                </button>
+              </div>
+            ) : null}
             {compareError && <p className="mb-3 text-sm text-[var(--warn)]">{compareError}</p>}
             {comparisonBasket.length === 0 ? (
               <p className="text-sm text-[var(--muted)]">ההשוואה תופיע אחרי הוספת מוצרים לסל.</p>
@@ -1037,6 +1164,9 @@ export default function GroceryApp() {
                     choices={substituteChoices[store.storeId] ?? {}}
                     swaps={swapChoices[store.storeId] ?? {}}
                     cheapestOffers={cheapestOffers}
+                    delivery={deliveryForStore(store.storeId)}
+                    deliveryLoading={deliveryLoading}
+                    onRetryDelivery={() => void checkDeliverySlots(true)}
                     onToggle={() =>
                       setExpanded((current) => (current === store.storeId ? null : store.storeId))
                     }
@@ -1079,6 +1209,9 @@ export default function GroceryApp() {
                           choices={substituteChoices[store.storeId] ?? {}}
                           swaps={swapChoices[store.storeId] ?? {}}
                           cheapestOffers={cheapestOffers}
+                          delivery={deliveryForStore(store.storeId)}
+                          deliveryLoading={deliveryLoading}
+                          onRetryDelivery={() => void checkDeliverySlots(true)}
                           onToggle={() =>
                             setExpanded((current) =>
                               current === store.storeId ? null : store.storeId,
