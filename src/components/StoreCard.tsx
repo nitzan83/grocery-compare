@@ -1,6 +1,8 @@
 "use client";
 
+import DeliverySlotPill from "@/components/DeliverySlotPill";
 import ProductImage from "@/components/ProductImage";
+import { isDeliveryStoreId, type StoreDeliveryResult } from "@/lib/delivery-slots/types";
 import {
   cheapestOfferLabel,
   formatPromoEndBadge,
@@ -275,6 +277,9 @@ export default function StoreCard({
   onCancelSubstitute,
   onSwap,
   onUndoSwap,
+  delivery,
+  deliveryLoading,
+  onRetryDelivery,
 }: {
   store: StoreCardModel;
   expanded: boolean;
@@ -287,6 +292,9 @@ export default function StoreCard({
   onCancelSubstitute: (missingBarcode: string) => void;
   onSwap: (originalBarcode: string, swapBarcode: string) => void;
   onUndoSwap: (originalBarcode: string) => void;
+  delivery?: StoreDeliveryResult | null;
+  deliveryLoading?: boolean;
+  onRetryDelivery?: () => void;
 }) {
   const fillItems = fillCartItemsWithSubstitutes(store.lines, choices, swaps);
   const canFill =
@@ -341,6 +349,13 @@ export default function StoreCard({
             {store.coverage}/{store.basketSize} מוצרים נמצאו
             {store.fullCoverage ? " · כיסוי מלא" : " · כיסוי חלקי"}
           </p>
+          {isDeliveryStoreId(store.storeId) ? (
+            <DeliverySlotPill
+              result={delivery ?? null}
+              loading={deliveryLoading}
+              onRetry={onRetryDelivery}
+            />
+          ) : null}
         </div>
         <div className="text-left">
           <p data-store-total={store.storeId} className="text-2xl font-bold">
