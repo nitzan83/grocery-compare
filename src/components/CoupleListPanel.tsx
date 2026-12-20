@@ -23,6 +23,23 @@ type MatchResult = {
   bestMatch: { barcode: string; name: string } | null;
 };
 
+function isCrossStoreBarcode(barcode: string): boolean {
+  if (!barcode || barcode.startsWith("plu:")) return false;
+  const digits = barcode.replace(/\D+/g, "").replace(/^0+/, "");
+  return digits.length >= 7;
+}
+
+function stapleNameFits(productName: string, staple: string): boolean {
+  const token = staple.split(/\s+/)[0]?.replace(/[׳']/g, "") ?? "";
+  const name = productName.replace(/[\u0591-\u05C7]/g, "").replace(/[׳']/g, "");
+  if (!token) return false;
+  if (name.startsWith(token) || name.startsWith(staple)) return true;
+  return /^\d+/.test(name) && name.includes(token);
+}
+
+const PROCESSED_STAPLE_NAME =
+  /קצוצ|בחומץ|כבוש|מסוכר|מחית|מוקפא|רוטב|צנצנת|חטיף|ציפס|פסטה|רול און|דאו\./;
+
 function QtyStepper({
   qty,
   onDecrement,
@@ -87,7 +104,6 @@ export default function CoupleListPanel({
 }) {
   const [draft, setDraft] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
-  const [adding, setAdding] = useState(false);
   const [copied, setCopied] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState(nickname);
@@ -138,23 +154,18 @@ export default function CoupleListPanel({
 
   const addNamedItem = async (name: string, barcode?: string) => {
     const trimmed = name.trim();
-    if (!trimmed || adding) return;
-    setAdding(true);
-    try {
-      await onPatch({
-        op: "add",
-        item: {
-          name: trimmed,
-          barcode,
-          quantity: 1,
-          addedBy: nickname || undefined,
-        },
-      });
-      setDraft("");
-      setHits([]);
-    } finally {
-      setAdding(false);
-    }
+    if (!trimmed) return;
+    await onPatch({
+      op: "add",
+      item: {
+        name: trimmed,
+        barcode,
+        quantity: 1,
+        addedBy: nickname || undefined,
+      },
+    });
+    setDraft("");
+    setHits([]);
   };
 
   const addFreeText = async () => {
@@ -169,7 +180,11 @@ export default function CoupleListPanel({
       });
       const data = (await res.json()) as { items?: MatchResult[] };
       const match = data.items?.[0];
-      if (match?.status === "matched" && match.bestMatch) {
+      if (
+        match?.status === "matched" &&
+        match.bestMatch &&
+        isCrossStoreBarcode(match.bestMatch.barcode)
+      ) {
         const latest = await fetch(`/api/couple-list/${token}`, { cache: "no-store" }).then((r) =>
           r.json(),
         ) as { list?: CoupleList };
@@ -191,41 +206,30 @@ export default function CoupleListPanel({
   };
 
   const addStaple = async (name: string) => {
+    await addNamedItem(name);
     try {
       const search = await fetch(`/api/search?q=${encodeURIComponent(name)}`);
       const searchData = (await search.json()) as { results?: SearchHit[] };
-      const top = searchData.results?.[0];
-      if (top) {
-        await addNamedItem(top.name, top.barcode);
-        return;
-      }
-    } catch {
-      /* fall through to free-text add */
-    }
-    await addNamedItem(name);
-    try {
-      const res = await fetch("/api/match-list", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lines: [{ query: name, quantity: 1, rawLine: name }] }),
-      });
-      const data = (await res.json()) as { items?: MatchResult[] };
-      const match = data.items?.[0];
-      if (match?.status === "matched" && match.bestMatch && token) {
-        const latest = (await fetch(`/api/couple-list/${token}`, { cache: "no-store" }).then((r) =>
-          r.json(),
-        )) as { list?: CoupleList };
-        const row = latest.list?.items.find(
-          (item) => !item.checked && !item.barcode && item.name === name,
-        );
-        if (row) {
-          await onPatch({
-            op: "update",
-            id: row.id,
-            barcode: match.bestMatch.barcode,
-            name: match.bestMatch.name,
-          });
-        }
+      const top = (searchData.results ?? []).find(
+        (hit) =>
+          isCrossStoreBarcode(hit.barcode) &&
+          stapleNameFits(hit.name, name) &&
+          !PROCESSED_STAPLE_NAME.test(hit.name),
+      );
+      if (!top || !token) return;
+      const latest = (await fetch(`/api/couple-list/${token}`, { cache: "no-store" }).then((r) =>
+        r.json(),
+      )) as { list?: CoupleList };
+      const row = latest.list?.items.find(
+        (item) => !item.checked && !item.barcode && item.name === name,
+      );
+      if (row) {
+        await onPatch({
+          op: "update",
+          id: row.id,
+          barcode: top.barcode,
+          name: top.name,
+        });
       }
     } catch {
       /* keep the staple as free text */
