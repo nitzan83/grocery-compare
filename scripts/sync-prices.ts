@@ -1,6 +1,7 @@
 import path from "node:path";
 import { parseSyncArgs } from "../src/lib/feeds/local";
 import { runSync } from "../src/lib/feeds/sync";
+import { recordCurrentPriceSnapshot } from "../src/lib/price-history";
 
 async function main() {
   const { localFeedsDir } = parseSyncArgs(process.argv.slice(2));
@@ -26,6 +27,10 @@ async function main() {
   }
   if (failed.length > 0) {
     console.log("Some chains failed; status recorded in data/sync-status.json");
+  }
+  if (ok.length > 0) {
+    const snapshot = recordCurrentPriceSnapshot();
+    console.log(`Recorded real price snapshot ${snapshot.date} (${snapshot.source})`);
   }
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import DeliverySlotPill from "@/components/DeliverySlotPill";
+import PriceHistoryPopover from "@/components/PriceHistoryPopover";
 import ProductImage from "@/components/ProductImage";
 import { isDeliveryStoreId, type StoreDeliveryResult } from "@/lib/delivery-slots/types";
 import {
@@ -16,6 +17,12 @@ import {
   type FillCartItem,
 } from "@/lib/fill-cart";
 import { minOrderGapLabel } from "@/lib/min-order";
+import {
+  basketDeltaPillLabel,
+  itemDeltaBadgeLabel,
+  type ItemPriceDelta,
+  type StoreBasketDelta,
+} from "@/lib/price-history-shared";
 import {
   chosenSubstituteForLine,
   chosenSwapForLine,
@@ -42,6 +49,7 @@ export type StoreCardLine = {
   unitPriceLabel?: string | null;
   substitutes: SubstituteCandidate[];
   swapCandidate: SwapCandidate | null;
+  priceDelta?: ItemPriceDelta | null;
 };
 
 export type StoreCardModel = {
@@ -65,6 +73,7 @@ export type StoreCardModel = {
   available: boolean;
   substituteCount?: number;
   swapCount?: number;
+  priceHistory?: StoreBasketDelta | null;
 };
 
 function ils(value: number | null | undefined): string {
@@ -76,6 +85,38 @@ function feeLabel(status: StoreCardModel["deliveryFeeStatus"]): string {
   if (status === "verified") return "מאומת";
   if (status === "estimated") return "הערכה";
   return "לא אומת";
+}
+
+function BasketDeltaPill({ history }: { history: StoreBasketDelta | null | undefined }) {
+  const label = basketDeltaPillLabel(history?.basketDelta, history?.sinceLabel);
+  if (!label || history?.basketDelta == null) return null;
+  const cheaper = history.basketDelta < 0;
+  return (
+    <span
+      data-basket-delta={history.basketDelta}
+      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+        cheaper ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "bg-amber-100 text-amber-900"
+      }`}
+    >
+      {label}
+    </span>
+  );
+}
+
+function ItemDeltaBadge({ delta }: { delta: ItemPriceDelta | null | undefined }) {
+  if (!delta) return null;
+  const cheaper = delta.deltaShekels < 0;
+  return (
+    <span
+      data-item-delta={delta.deltaShekels}
+      title={delta.sinceLabel}
+      className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+        cheaper ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "bg-amber-100 text-amber-900"
+      }`}
+    >
+      {itemDeltaBadgeLabel(delta.deltaShekels)}
+    </span>
+  );
 }
 
 function UnitPricePill({ text }: { text: string | null | undefined }) {
@@ -344,6 +385,7 @@ export default function StoreCard({
                 {minGap}
               </span>
             ) : null}
+            <BasketDeltaPill history={store.priceHistory} />
           </div>
           <p className="mt-1 text-sm text-[var(--muted)]">
             {store.coverage}/{store.basketSize} מוצרים נמצאו
@@ -466,6 +508,8 @@ export default function StoreCard({
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   {line.found && promoDescription ? <PromoEndBadge end={promoEnd} /> : null}
                   <CheapestChip offer={cheapestOffers[line.barcode]} />
+                  {line.found && !swapped ? <ItemDeltaBadge delta={line.priceDelta} /> : null}
+                  {line.found ? <PriceHistoryPopover barcode={line.barcode} name={displayName} /> : null}
                 </div>
                 {!line.found && chosen ? (
                   <p className="text-xs text-[var(--muted)]">

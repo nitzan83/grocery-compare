@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "sync:prices": "tsx scripts/sync-prices.ts",
+    "record:snapshot": "tsx scripts/record-price-snapshot.ts",
     "build:extension": "node scripts/build-extension.mjs"
   },
   "dependencies": {

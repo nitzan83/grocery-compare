@@ -1,0 +1,21 @@
+{
+  "updatedAt": "2026-12-20T22:49:07.915Z",
+  "snapshots": [
+    {
+      "date": "2026-12-19",
+      "file": "2026-12-19.json.gz",
+      "source": "git:88033ad",
+      "pricesUpdatedAt": "2026-12-19T16:11:10.973Z",
+      "barcodeCount": 40040,
+      "storeCount": 7
+    },
+    {
+      "date": "2026-12-20",
+      "file": "2026-12-20.json.gz",
+      "source": "git:6a4530c",
+      "pricesUpdatedAt": "2026-12-20T08:00:27.290Z",
+      "barcodeCount": 40019,
+      "storeCount": 7
+    }
+  ]
+}

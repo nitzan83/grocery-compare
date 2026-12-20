@@ -7,6 +7,7 @@ Online prices come from official Price Transparency Law feeds. In-store branch p
 ```bash
 npm install
 npm run sync:prices
+npm run record:snapshot -- --seed-from-git
 # Optional: ingest official dumps named <storeId>-<branchId>-pricefull.xml.gz
 npm run sync:prices -- --local-feeds uploads/
 npm run build:extension
@@ -18,5 +19,7 @@ npm run dev
 רשימה משותפת לזוג נפתחת בלי חשבון: **צור רשימה משותפת**, שתפו את הקישור `/?list=...`, והפריטים מסתנכרנים בין שני הטלפונים. בלי `BLOB_READ_WRITE_TOKEN` הרשימות נשמרות מקומית ב־`/tmp/gc-couple-lists/`.
 
 בדיקת זמני משלוח לפי כתובת זמינה מעל כרטיסי הרשתות: **בדוק זמני משלוח לפי כתובת**. הבדיקה קוראת רק לנקודות אורח ציבוריות ומציגה חלון אמיתי, כיסוי, או הודעת כשל — בלי זמנים מומצאים.
+
+שינוי מחיר בכרטיס הרשת מחושב רק ממדידות יומיות אמיתיות ב־`data/history/`, ורק לפריטים שהברקוד שלהם הופיע בשתי המדידות. בלי שתי מדידות אין היסטוריה מומצאת.
 
 מילוי עגלה בקליק לקרפור, רמי לוי, שופרסל, ויקטורי, חצי חינם ומחסני השוק זמין מכפתור **מלא עגלה** בכרטיס הרשת. בדסקטופ Chrome אפשר להתקין את התוסף מ־`/downloads/grocery-compare-extension.zip`. באייפון Safari אפשר להתקין את `grocery-compare.user.js` דרך אפליקציית Userscripts החינמית. התוסף וה-Userscript ממלאים רק את העגלה בלשונית המחוברת — בלי קופה, תשלום או שליחת הזמנה.

@@ -22,5 +22,11 @@ export async function POST(request: NextRequest) {
       barcode: item.barcode.slice(0, 64),
       qty: Math.min(99, Math.max(1, Number(item.qty) || 1)),
     }));
-  return NextResponse.json(compareBasket(cleaned));
+  const comparison = compareBasket(cleaned);
+  return NextResponse.json({
+    ...comparison,
+    priceHistory: {
+      snapshotCount: comparison.snapshotCount,
+    },
+  });
 }

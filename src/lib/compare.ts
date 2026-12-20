@@ -6,6 +6,8 @@ import { priceLine, type PromoRule } from "./pricing";
 import type { CompactPromo } from "./catalog-types";
 import { isBelowMinOrder } from "./min-order";
 import { refreshCompleteBadges } from "./compare-ux";
+import { attachPriceHistoryToStores, loadPriceSnapshots } from "./price-history";
+import type { ItemPriceDelta, StoreBasketDelta } from "./price-history-shared";
 import {
   buildCatalogSwapProfiles,
   buildStoreSwapIndex,
@@ -71,6 +73,7 @@ export type ComparedLine = {
   unitType: string | null;
   substitutes: SubstituteCandidate[];
   swapCandidate: SwapCandidate | null;
+  priceDelta: ItemPriceDelta | null;
 };
 
 export type StoreComparison = {
@@ -94,6 +97,7 @@ export type StoreComparison = {
   lines: ComparedLine[];
   sourceNote: string;
   available: boolean;
+  priceHistory: StoreBasketDelta;
 };
 
 function toPromoRule(promo: CompactPromo): PromoRule {
@@ -113,6 +117,7 @@ function toPromoRule(promo: CompactPromo): PromoRule {
 
 export function compareBasket(items: BasketItemInput[]): {
   updatedAt: string;
+  snapshotCount: number;
   stores: StoreComparison[];
 } {
   const data = loadDataset();
@@ -178,6 +183,7 @@ export function compareBasket(items: BasketItemInput[]): {
           unitType,
           substitutes,
           swapCandidate: null,
+          priceDelta: null,
         });
         continue;
       }
@@ -230,6 +236,7 @@ export function compareBasket(items: BasketItemInput[]): {
         unitType,
         substitutes: [],
         swapCandidate,
+        priceDelta: null,
       });
     }
 
@@ -266,12 +273,23 @@ export function compareBasket(items: BasketItemInput[]): {
       lines,
       sourceNote: store.sourceNote,
       available,
+      priceHistory: {
+        basketDelta: null,
+        sinceDate: null,
+        sinceLabel: null,
+        snapshotCount: 0,
+        matchedItemCount: 0,
+        previousDate: null,
+      },
     };
   });
 
-  refreshCompleteBadges(stores);
+  const snapshots = loadPriceSnapshots();
+  const storesWithHistory = attachPriceHistoryToStores(stores, basket, snapshots);
 
-  stores.sort((a, b) => {
+  refreshCompleteBadges(storesWithHistory);
+
+  storesWithHistory.sort((a, b) => {
     if (a.available !== b.available) return a.available ? -1 : 1;
     if (a.fullCoverage !== b.fullCoverage) return a.fullCoverage ? -1 : 1;
     if (a.coverage !== b.coverage) return b.coverage - a.coverage;
@@ -283,5 +301,9 @@ export function compareBasket(items: BasketItemInput[]): {
     return at - bt;
   });
 
-  return { updatedAt: data.status.syncedAt || data.catalog.updatedAt, stores };
+  return {
+    updatedAt: data.status.syncedAt || data.catalog.updatedAt,
+    snapshotCount: snapshots.length,
+    stores: storesWithHistory,
+  };
 }
