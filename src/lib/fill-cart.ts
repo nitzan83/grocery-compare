@@ -1,6 +1,13 @@
 const DIGITS = /\D+/g;
 
-export const FILLABLE_STORE_IDS = ["carrefour", "rami-levy", "shufersal"] as const;
+export const FILLABLE_STORE_IDS = [
+  "carrefour",
+  "rami-levy",
+  "shufersal",
+  "victory",
+  "hatzi-hinam",
+  "mahsanei-hashuk",
+] as const;
 export type FillableStoreId = (typeof FILLABLE_STORE_IDS)[number];
 
 export type FillCartItem = {
@@ -13,12 +20,18 @@ export const STORE_FILL_NAMES: Record<FillableStoreId, string> = {
   carrefour: "קרפור",
   "rami-levy": "רמי לוי",
   shufersal: "שופרסל",
+  victory: "ויקטורי",
+  "hatzi-hinam": "חצי חינם",
+  "mahsanei-hashuk": "מחסני השוק",
 };
 
 export const STORE_HOME_URLS: Record<FillableStoreId, string> = {
   carrefour: "https://www.carrefour.co.il/",
   "rami-levy": "https://www.rami-levy.co.il/he/online/market",
   shufersal: "https://www.shufersal.co.il/online/he",
+  victory: "https://www.victoryonline.co.il/",
+  "hatzi-hinam": "https://shop.hazi-hinam.co.il/",
+  "mahsanei-hashuk": "https://www.mck.co.il/",
 };
 
 export const EXTENSION_DOWNLOAD_PATH = "/downloads/grocery-compare-extension.zip";
@@ -64,6 +77,15 @@ export function storeSearchUrl(storeId: FillableStoreId, barcode: string): strin
   }
   if (storeId === "rami-levy") {
     return `https://www.rami-levy.co.il/he/online/search?q=${encodeURIComponent(digits)}`;
+  }
+  if (storeId === "victory") {
+    return `https://www.victoryonline.co.il/search?q=${encodeURIComponent(digits)}`;
+  }
+  if (storeId === "hatzi-hinam") {
+    return `https://shop.hazi-hinam.co.il/searchResults/${encodeURIComponent(digits)}`;
+  }
+  if (storeId === "mahsanei-hashuk") {
+    return `https://www.mck.co.il/search/${encodeURIComponent(digits)}`;
   }
   return `https://www.shufersal.co.il/online/he/search?text=${encodeURIComponent(shufersalSearchQuery(barcode))}`;
 }

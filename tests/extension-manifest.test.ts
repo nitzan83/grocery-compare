@@ -29,6 +29,10 @@ describe("Chrome extension manifest", () => {
         "https://www.carrefour.co.il/*",
         "https://www.rami-levy.co.il/*",
         "https://www.shufersal.co.il/*",
+        "https://www.victoryonline.co.il/*",
+        "https://victoryonline.co.il/*",
+        "https://shop.hazi-hinam.co.il/*",
+        "https://www.mck.co.il/*",
       ]),
     );
 

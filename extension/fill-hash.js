@@ -1,15 +1,29 @@
 const GC_FILL_HASH_KEY = "gc_fill";
 const GC_MAX_FILL_URL_LENGTH = 8192;
-const GC_ALLOWED_STORES = new Set(["carrefour", "rami-levy", "shufersal"]);
+const GC_ALLOWED_STORES = new Set([
+  "carrefour",
+  "rami-levy",
+  "shufersal",
+  "victory",
+  "hatzi-hinam",
+  "mahsanei-hashuk",
+]);
 const GC_STORE_HOSTS = {
   "www.carrefour.co.il": "carrefour",
   "www.rami-levy.co.il": "rami-levy",
   "www.shufersal.co.il": "shufersal",
+  "www.victoryonline.co.il": "victory",
+  "victoryonline.co.il": "victory",
+  "shop.hazi-hinam.co.il": "hatzi-hinam",
+  "www.mck.co.il": "mahsanei-hashuk",
 };
 const GC_STORE_HOME_URLS = {
   carrefour: "https://www.carrefour.co.il/",
   "rami-levy": "https://www.rami-levy.co.il/he/online/market",
   shufersal: "https://www.shufersal.co.il/online/he",
+  victory: "https://www.victoryonline.co.il/",
+  "hatzi-hinam": "https://shop.hazi-hinam.co.il/",
+  "mahsanei-hashuk": "https://www.mck.co.il/",
 };
 
 function gcSanitizeFillItems(items) {

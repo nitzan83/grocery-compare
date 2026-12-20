@@ -1,6 +1,13 @@
 (() => {
   const VERSION = chrome.runtime.getManifest().version;
-  const ALLOWED_STORES = new Set(["carrefour", "rami-levy", "shufersal"]);
+  const ALLOWED_STORES = new Set([
+    "carrefour",
+    "rami-levy",
+    "shufersal",
+    "victory",
+    "hatzi-hinam",
+    "mahsanei-hashuk",
+  ]);
 
   function markReady() {
     const root = document.documentElement;

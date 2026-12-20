@@ -28,7 +28,7 @@ describe("Shufersal barcode-to-search-query helper", () => {
 });
 
 describe("store deep-link URL builders", () => {
-  it("builds Carrefour, Rami Levy, and Shufersal search URLs", () => {
+  it("builds search URLs for all six fillable chains", () => {
     expect(storeSearchUrl("carrefour", "7290000066318")).toBe(
       "https://www.carrefour.co.il/search/7290000066318",
     );
@@ -41,12 +41,24 @@ describe("store deep-link URL builders", () => {
     expect(storeSearchUrl("shufersal", "7290014940901")).toBe(
       "https://www.shufersal.co.il/online/he/search?text=7290014940901",
     );
+    expect(storeSearchUrl("victory", "7290000066318")).toBe(
+      "https://www.victoryonline.co.il/search?q=7290000066318",
+    );
+    expect(storeSearchUrl("hatzi-hinam", "7290000066318")).toBe(
+      "https://shop.hazi-hinam.co.il/searchResults/7290000066318",
+    );
+    expect(storeSearchUrl("mahsanei-hashuk", "7290000066318")).toBe(
+      "https://www.mck.co.il/search/7290000066318",
+    );
   });
 
   it("labels fill buttons with the short store name", () => {
     expect(fillCartButtonLabel("carrefour")).toBe("מלא עגלה בקרפור");
     expect(fillCartButtonLabel("rami-levy")).toBe("מלא עגלה ברמי לוי");
     expect(fillCartButtonLabel("shufersal")).toBe("מלא עגלה בשופרסל");
+    expect(fillCartButtonLabel("victory")).toBe("מלא עגלה בויקטורי");
+    expect(fillCartButtonLabel("hatzi-hinam")).toBe("מלא עגלה בחצי חינם");
+    expect(fillCartButtonLabel("mahsanei-hashuk")).toBe("מלא עגלה במחסני השוק");
   });
 });
 
@@ -96,12 +108,25 @@ describe("#gc_fill= base64url payload", () => {
       storeId: "carrefour",
       items: hebrewItems,
     });
+    for (const storeId of ["victory", "hatzi-hinam", "mahsanei-hashuk"] as const) {
+      const next = encodeFillHashPayload({ storeId, items: hebrewItems });
+      expect(decodeFillHashPayload(next!)).toEqual({ storeId, items: hebrewItems });
+    }
   });
 
   it("builds a store URL that stays within the safe length limit", () => {
     const url = buildStoreFillUrl("rami-levy", hebrewItems);
     expect(url).toMatch(
       /^https:\/\/www\.rami-levy\.co\.il\/he\/online\/market#gc_fill=[A-Za-z0-9_-]+$/,
+    );
+    expect(buildStoreFillUrl("victory", hebrewItems)).toMatch(
+      /^https:\/\/www\.victoryonline\.co\.il\/#gc_fill=[A-Za-z0-9_-]+$/,
+    );
+    expect(buildStoreFillUrl("hatzi-hinam", hebrewItems)).toMatch(
+      /^https:\/\/shop\.hazi-hinam\.co\.il\/#gc_fill=[A-Za-z0-9_-]+$/,
+    );
+    expect(buildStoreFillUrl("mahsanei-hashuk", hebrewItems)).toMatch(
+      /^https:\/\/www\.mck\.co\.il\/#gc_fill=[A-Za-z0-9_-]+$/,
     );
     expect(url!.length).toBeLessThanOrEqual(MAX_FILL_URL_LENGTH);
     expect(parseFillHash(new URL(url!).hash)).toEqual({

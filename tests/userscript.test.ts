@@ -10,6 +10,10 @@ const REQUIRED_MATCHES = [
   "https://www.carrefour.co.il/*",
   "https://www.rami-levy.co.il/*",
   "https://www.shufersal.co.il/*",
+  "https://www.victoryonline.co.il/*",
+  "https://victoryonline.co.il/*",
+  "https://shop.hazi-hinam.co.il/*",
+  "https://www.mck.co.il/*",
 ];
 
 describe("iOS Safari userscript download", () => {
@@ -28,5 +32,11 @@ describe("iOS Safari userscript download", () => {
     expect(source).toContain("GC_FILL_CART_USERSCRIPT");
     expect(source).toContain("gc_fill");
     expect(source).toContain("window.__gcFiller");
+    expect(source).toContain("victory");
+    expect(source).toContain("hatzi-hinam");
+    expect(source).toContain("mahsanei-hashuk");
+    expect(source).toContain("www.victoryonline.co.il");
+    expect(source).toContain("shop.hazi-hinam.co.il");
+    expect(source).toContain("www.mck.co.il");
   });
 });
