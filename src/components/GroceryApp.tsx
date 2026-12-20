@@ -5,6 +5,7 @@ import ChpPanel from "@/components/ChpPanel";
 import CoupleListPanel from "@/components/CoupleListPanel";
 import DeliverySlotBar, { type DeliveryAddressForm } from "@/components/DeliverySlotBar";
 import FillCartModal from "@/components/FillCartModal";
+import InstallHomeScreen from "@/components/InstallHomeScreen";
 import PasteListModal from "@/components/PasteListModal";
 import ProductImage from "@/components/ProductImage";
 import SplitBasketCard from "@/components/SplitBasketCard";
@@ -704,11 +705,13 @@ export default function GroceryApp() {
 
   return (
     <div
-      className={`mx-auto min-h-screen max-w-6xl px-4 py-4 sm:px-6 ${
-        showMobileBar ? "pb-28" : ""
+      className={`mx-auto min-h-screen max-w-6xl px-4 py-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 ${
+        showMobileBar
+          ? "pb-[calc(7rem+env(safe-area-inset-bottom))]"
+          : "pb-[max(1rem,env(safe-area-inset-bottom))]"
       }`}
     >
-      <header className="sticky top-0 z-20 mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-sm">
+      <header className="sticky top-[env(safe-area-inset-top)] z-20 mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-sm text-[var(--muted)]">Grocery Compare</p>
@@ -1284,12 +1287,13 @@ export default function GroceryApp() {
         מחירי משלוח אונליין נלקחים מקבצי שקיפות המחירים הרשמיים של הרשתות. מחירי סניפים פיזיים
         נלקחים מ-CHP ומוצגים ללא דמי משלוח. אין כאן הזמנה או תשלום. דמי משלוח מסומנים כמאומתים רק
         כשאומתו מול אתר הרשת.
+        <InstallHomeScreen />
       </footer>
 
       {showMobileBar ? (
         <div
           data-mobile-basket-bar
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--card)]/95 px-3 pt-2 shadow-[0_-8px_24px_rgba(28,25,23,0.08)] backdrop-blur md:hidden pb-[env(safe-area-inset-bottom)]"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--line)] bg-[var(--card)]/95 pt-2 shadow-[0_-8px_24px_rgba(28,25,23,0.08)] backdrop-blur md:hidden pb-[env(safe-area-inset-bottom)] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]"
         >
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 pb-2">
             <div className="min-w-0">
