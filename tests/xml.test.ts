@@ -32,6 +32,32 @@ describe("XML parsing", () => {
     expect(parsed.promotions[0]?.discountedPrice).toBe(20);
     expect(parsed.promotions[0]?.clubOnly).toBe(false);
     expect(parsed.promotions[1]?.clubOnly).toBe(true);
+    expect(parsed.promotions[0]?.minPurchaseAmount).toBeNull();
+  });
+
+  it("parses MinPurchaseAmount from promo XML", () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+      <Root>
+        <ChainId>1</ChainId>
+        <StoreId>97</StoreId>
+        <Promotions>
+          <Promotion>
+            <PromotionId>999231</PromotionId>
+            <PromotionDescription>ב19.90ש מעל 500ש</PromotionDescription>
+            <PromotionStartDate>2026-01-01</PromotionStartDate>
+            <PromotionEndDate>2027-01-01</PromotionEndDate>
+            <MinQty>1</MinQty>
+            <DiscountedPrice>0.01</DiscountedPrice>
+            <MinPurchaseAmount>500</MinPurchaseAmount>
+            <PromotionItems>
+              <Item><ItemCode>7290111347597</ItemCode></Item>
+            </PromotionItems>
+          </Promotion>
+        </Promotions>
+      </Root>`;
+    const parsed = parsePromoXml(xml);
+    expect(parsed.promotions[0]?.minPurchaseAmount).toBe(500);
+    expect(parsed.promotions[0]?.discountedPrice).toBe(0.01);
   });
 
   it("classifies filenames with longer prefixes first", () => {

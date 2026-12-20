@@ -42,6 +42,7 @@ export type Promotion = {
   start: string;
   end: string;
   isCoupon: boolean;
+  minPurchaseAmount: number | null;
   items: PromoItemRef[];
 };
 

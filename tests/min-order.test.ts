@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBelowMinOrder } from "../src/lib/min-order";
+import { isBelowMinOrder, minOrderGap, minOrderGapLabel } from "../src/lib/min-order";
 import { getStore } from "../src/lib/stores";
 
 describe("verified delivery fees and minimum orders", () => {
@@ -62,5 +62,12 @@ describe("verified delivery fees and minimum orders", () => {
     expect(isBelowMinOrder(hatzi.minOrder, 500)).toBe(false);
     expect(isBelowMinOrder(null, 100)).toBe(false);
     expect(isBelowMinOrder(250, 0)).toBe(false);
+  });
+
+  it("reports the exact remaining amount to the store minimum", () => {
+    expect(minOrderGap(250, 102.8)).toBe(147.2);
+    expect(minOrderGapLabel(250, 102.8)).toBe("חסרים ₪147.20 למינימום (₪250)");
+    expect(minOrderGapLabel(250, 250)).toBeNull();
+    expect(minOrderGapLabel(null, 80)).toBeNull();
   });
 });

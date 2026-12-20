@@ -11,6 +11,9 @@
     { "id": "fill-cart", "title": "1-click Chrome extension cart fill for Carrefour, Rami Levy, Shufersal, Victory, Hatzi Hinam, and Mahsanei Hashuk", "status": "done" },
     { "id": "ios-userscript", "title": "iOS Safari Userscript cart fill via Userscripts for Carrefour, Rami Levy, Shufersal, Victory, Hatzi Hinam, and Mahsanei Hashuk", "status": "done" },
     { "id": "paste-list", "title": "Paste a WhatsApp or free-text shopping list into the comparison basket", "status": "done" },
-    { "id": "substitutes", "title": "Opt-in strict substitutes for missing online items", "status": "done" }
+    { "id": "substitutes", "title": "Opt-in strict substitutes for missing online items", "status": "done" },
+    { "id": "conditional-promos", "title": "Ignore basket-threshold and placeholder promo prices", "status": "done" },
+    { "id": "swap-save", "title": "Opt-in swap-and-save for cheaper equivalent in-stock items", "status": "done" },
+    { "id": "two-store-split", "title": "Honest 2-store split when it saves at least ₪10", "status": "done" }
   ]
 }
