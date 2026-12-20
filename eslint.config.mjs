@@ -20,6 +20,7 @@ const eslintConfig = [
       "next-env.d.ts",
       "extension/**",
       "public/downloads/**",
+      "public/sw.js",
     ],
   },
 ];
