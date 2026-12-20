@@ -4,6 +4,7 @@ import { loadDataset } from "../src/lib/dataset";
 import {
   applySubstituteChoices,
   fillCartItemsWithSubstitutes,
+  findCheaperEquivalent,
   findStoreSubstitutes,
   missingSubstituteHint,
   rankStoresWithSubstitutes,
@@ -11,6 +12,7 @@ import {
   substituteBadgeLabel,
   type SubstituteCandidate,
   type SubstituteStoreView,
+  type SwapCandidate,
 } from "../src/lib/substitutes";
 import type { CompactProduct, CompactPromo } from "../src/lib/catalog-types";
 
@@ -265,6 +267,116 @@ describe("opt-in substitute totals", () => {
     expect(ranked[0]?.storeId).toBe("rami-levy");
     expect(ranked[1]?.storeId).toBe("shufersal");
     expect(ranked[1]?.total).toBe(53.3);
+  });
+});
+
+describe("opt-in swap and save", () => {
+  it("suggests a strictly cheaper equivalent only when unit price and line cost both drop", () => {
+    const swapCatalog = {
+      ...catalog,
+      "7290000000001": milk3,
+    };
+    const swap = findCheaperEquivalent({
+      original: missingMilk(),
+      qty: 1,
+      originalPayableUnit: 8.2,
+      originalPayableTotal: 8.2,
+      catalog: swapCatalog,
+      storePrices: {
+        "7290000000001": [8.2, 8.2],
+        "7290000000002": [7.4, 7.4],
+        "7290000000003": [6.9, 6.9],
+      },
+      storePromos: emptyPromos,
+    });
+    expect(swap?.barcode).toBe("7290000000003");
+    expect(swap?.payableTotal).toBe(6.9);
+    expect(swap?.savings).toBe(1.3);
+  });
+
+  it("does not swap when the candidate is cheaper per unit but costs more for the requested quantity", () => {
+    const milk3Double: CompactProduct = {
+      n: "חלב 3% בקרטון 2 ליטר",
+      m: 'תנובה בע"מ',
+      q: 2,
+      u: "ליטר",
+      w: 0,
+    };
+    const swap = findCheaperEquivalent({
+      original: missingMilk(),
+      qty: 1,
+      originalPayableUnit: 8,
+      originalPayableTotal: 8,
+      catalog: {
+        "7290000000001": milk3,
+        "7290000000007": milk3Double,
+      },
+      storePrices: {
+        "7290000000001": [8, 8],
+        "7290000000007": [12, 6],
+      },
+      storePromos: emptyPromos,
+    });
+    expect(swap).toBeNull();
+  });
+
+  it("recalculates totals and cart barcodes only after an explicit swap", () => {
+    const swap: SwapCandidate = {
+      barcode: "7290000000002",
+      name: milk3Other.n,
+      manufacturer: milk3Other.m,
+      unitDisplay: "1 ליטר",
+      unitPriceText: "7.40 ₪ לליטר",
+      payableUnit: 7.4,
+      payableTotal: 7.4,
+      promoDescription: null,
+      score: 90,
+      regularUnit: 7.4,
+      regularTotal: 7.4,
+      promoEnd: null,
+      savings: 0.8,
+      unitPrice: 7.4,
+      unitPriceLabel: "לליטר",
+    };
+    const store: SubstituteStoreView = {
+      storeId: "shufersal",
+      available: true,
+      coverage: 1,
+      basketSize: 1,
+      fullCoverage: true,
+      itemsSubtotal: 8.2,
+      deliveryFee: 35.9,
+      minOrder: null,
+      belowMinOrder: false,
+      total: 44.1,
+      lines: [
+        {
+          barcode: "7290000000001",
+          name: milk3.n,
+          qty: 1,
+          found: true,
+          payableTotal: 8.2,
+          regularTotal: 8.2,
+          substitutes: [],
+          swapCandidate: swap,
+        },
+      ],
+    };
+    const untouched = rankStoresWithSubstitutes([store], {}, {});
+    expect(untouched[0]?.total).toBe(44.1);
+    expect(fillCartItemsWithSubstitutes(store.lines, {}, {})[0]?.barcode).toBe("7290000000001");
+
+    const swapped = rankStoresWithSubstitutes(
+      [store],
+      {},
+      { shufersal: { "7290000000001": swap.barcode } },
+    );
+    expect(swapped[0]?.itemsSubtotal).toBe(7.4);
+    expect(swapped[0]?.total).toBe(43.3);
+    expect(swapped[0]?.swapCount).toBe(1);
+    expect(
+      fillCartItemsWithSubstitutes(store.lines, {}, { "7290000000001": swap.barcode })[0]?.barcode,
+    ).toBe("7290000000002");
   });
 });
 

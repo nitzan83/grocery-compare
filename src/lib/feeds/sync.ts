@@ -473,6 +473,7 @@ export async function runSync(options: SyncOptions = {}): Promise<StoreSyncStatu
         coupon: promo.isCoupon,
         start: promo.start,
         end: promo.end,
+        minSpend: promo.minPurchaseAmount,
         items: [
           ...new Set(
             promo.items

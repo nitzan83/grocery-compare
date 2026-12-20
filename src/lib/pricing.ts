@@ -10,6 +10,7 @@ export type PromoRule = {
   isCoupon: boolean;
   start: string;
   end: string;
+  minPurchaseAmount?: number | null;
 };
 
 export type LinePrice = {
@@ -21,6 +22,17 @@ export type LinePrice = {
   promo: PromoRule | null;
   clubPromo: PromoRule | null;
 };
+
+const PLACEHOLDER_PROMO_PRICE = 0.1;
+const CORRUPT_DISCOUNT_RATE = 90;
+
+const MIN_SPEND_PATTERNS = [
+  /מעל\s*\d+/,
+  /בקני[יה]ה?\s*מעל/,
+  /בקניה\s*ב-?\s*\d+/,
+  /קניה\s*ב-?\s*\d+/,
+  /\d+\s*ש["״']?ח?\s*ומעלה/,
+];
 
 function parseWhen(value: string, endOfDay: boolean): number | null {
   if (!value) return null;
@@ -47,12 +59,54 @@ export function isPromoActive(promo: PromoRule, now = new Date()): boolean {
   return true;
 }
 
+export function isConditionalBasketPromo(promo: PromoRule): boolean {
+  if (promo.minPurchaseAmount != null && promo.minPurchaseAmount > 0) return true;
+  const description = promo.description ?? "";
+  return MIN_SPEND_PATTERNS.some((pattern) => pattern.test(description));
+}
+
+export function isCorruptPromoPrice(
+  regularUnit: number,
+  promo: Pick<PromoRule, "discountedPrice" | "discountRate">,
+): boolean {
+  const discounted = promo.discountedPrice;
+  const rate = promo.discountRate;
+  if (discounted != null && discounted <= 0) return true;
+  if (rate != null && rate >= 100) return true;
+
+  if (discounted != null && discounted <= PLACEHOLDER_PROMO_PRICE) {
+    if (regularUnit >= 1) return true;
+    if (regularUnit > 0) {
+      const discountPct = ((regularUnit - discounted) / regularUnit) * 100;
+      if (discountPct > CORRUPT_DISCOUNT_RATE) return true;
+    }
+  }
+
+  if (
+    rate != null &&
+    rate > CORRUPT_DISCOUNT_RATE &&
+    discounted != null &&
+    discounted <= PLACEHOLDER_PROMO_PRICE
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isApplicableGuestPromo(promo: PromoRule, regularUnit: number): boolean {
+  if (promo.clubOnly || promo.isCoupon) return false;
+  if (isConditionalBasketPromo(promo)) return false;
+  if (isCorruptPromoPrice(regularUnit, promo)) return false;
+  return true;
+}
+
 export function lineTotalForPromo(
   regularUnit: number,
   qty: number,
   promo: PromoRule,
 ): number | null {
   if (qty <= 0 || regularUnit < 0) return null;
+  if (isConditionalBasketPromo(promo) || isCorruptPromoPrice(regularUnit, promo)) return null;
   const minQty = promo.minQty > 0 ? promo.minQty : 1;
   const discounted = promo.discountedPrice;
   const rate = promo.discountRate;
@@ -93,7 +147,7 @@ export function priceLine(
       if (!clubPromo) clubPromo = promo;
       continue;
     }
-    if (promo.isCoupon) continue;
+    if (!isApplicableGuestPromo(promo, regularUnit)) continue;
     const total = lineTotalForPromo(regularUnit, qty, promo);
     if (total == null || total >= regularTotal) continue;
     if (!best || total < best.total) best = { promo, total };

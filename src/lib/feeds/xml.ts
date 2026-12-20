@@ -151,6 +151,30 @@ function readCoupon(promo: Record<string, unknown>): boolean {
   return text(restrictions?.AdditionalIsCoupon) === "1";
 }
 
+function readMinPurchaseAmount(promo: Record<string, unknown>): number | null {
+  const keys = [
+    "MinPurchaseAmount",
+    "MinimumPurchaseAmount",
+    "MinPurchase",
+    "MinAmount",
+    "MinimumAmount",
+  ];
+  for (const key of keys) {
+    if (!(key in promo)) continue;
+    const value = num(promo[key]);
+    if (value != null && value > 0) return value;
+  }
+  const restrictions = promo.AdditionalRestrictions as Record<string, unknown> | undefined;
+  if (restrictions) {
+    for (const key of keys) {
+      if (!(key in restrictions)) continue;
+      const value = num(restrictions[key]);
+      if (value != null && value > 0) return value;
+    }
+  }
+  return null;
+}
+
 export function parsePromoXml(xml: string): {
   chainId: string;
   storeId: string;
@@ -184,6 +208,7 @@ export function parsePromoXml(xml: string): {
       ]),
       end: firstText(promo, ["PromotionEndDateTime", "PromotionEndDate"]),
       isCoupon: readCoupon(promo),
+      minPurchaseAmount: readMinPurchaseAmount(promo),
       items,
     };
   });

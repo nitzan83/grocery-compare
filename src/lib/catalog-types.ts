@@ -27,6 +27,7 @@ export type CompactPromo = {
   start: string;
   end: string;
   items: string[];
+  minSpend?: number | null;
 };
 
 export type PromosFile = {

@@ -16,6 +16,17 @@ export type SubstituteCandidate = {
   score: number;
 };
 
+export type SwapCandidate = SubstituteCandidate & {
+  regularUnit: number;
+  regularTotal: number;
+  promoEnd: string | null;
+  savings: number;
+  unitPrice: number | null;
+  unitPriceLabel: string | null;
+};
+
+export type SwapChoiceMap = Record<string, Record<string, string>>;
+
 export type SubstituteSource = {
   barcode: string;
   name: string;
@@ -32,7 +43,9 @@ export type SubstitutePricedLine = {
   qty: number;
   found: boolean;
   payableTotal: number | null;
+  regularTotal?: number | null;
   substitutes: SubstituteCandidate[];
+  swapCandidate?: SwapCandidate | null;
 };
 
 export type SubstituteStoreView = {
@@ -42,6 +55,8 @@ export type SubstituteStoreView = {
   basketSize: number;
   fullCoverage: boolean;
   itemsSubtotal: number;
+  regularSubtotal?: number;
+  promoSavings?: number;
   deliveryFee: number | null;
   minOrder: number | null;
   belowMinOrder: boolean;
@@ -409,6 +424,26 @@ function substituteUnitPriceText(
   return `${labeled.amount.toFixed(2)} ₪ ${labeled.label}`;
 }
 
+export function comparableUnitAmount(
+  price: number,
+  product: CompactProduct,
+  measure: ResolvedMeasure,
+): number | null {
+  const computed = computeUnitPrice({
+    price,
+    unitValue: product.q,
+    unitType: product.u,
+  });
+  if (computed?.amount != null && computed.amount > 0) return computed.amount;
+  const labeled = unitPriceLabel(price, {
+    kind: measure.kind,
+    baseAmount: measure.baseAmount,
+    display: measure.display,
+  });
+  if (labeled?.amount != null && labeled.amount > 0) return labeled.amount;
+  return null;
+}
+
 function toPromoRule(promo: CompactPromo): PromoRule {
   return {
     promotionId: promo.id,
@@ -420,7 +455,29 @@ function toPromoRule(promo: CompactPromo): PromoRule {
     isCoupon: promo.coupon,
     start: promo.start,
     end: promo.end,
+    minPurchaseAmount: promo.minSpend ?? null,
   };
+}
+
+export function indexPromosByBarcode(storePromos: CompactPromo[]): Map<string, CompactPromo[]> {
+  const index = new Map<string, CompactPromo[]>();
+  for (const promo of storePromos) {
+    for (const barcode of promo.items) {
+      const list = index.get(barcode);
+      if (list) list.push(promo);
+      else index.set(barcode, [promo]);
+    }
+  }
+  return index;
+}
+
+function promosForBarcode(
+  barcode: string,
+  storePromos: CompactPromo[],
+  promoIndex?: Map<string, CompactPromo[]>,
+): CompactPromo[] {
+  if (promoIndex) return promoIndex.get(barcode) ?? [];
+  return storePromos.filter((promo) => promo.items.includes(barcode));
 }
 
 export function findStoreSubstitutes(input: {
@@ -429,6 +486,7 @@ export function findStoreSubstitutes(input: {
   catalog: Record<string, CompactProduct>;
   storePrices: Record<string, [number, number | null]>;
   storePromos: CompactPromo[];
+  promoIndex?: Map<string, CompactPromo[]>;
   limit?: number;
 }): SubstituteCandidate[] {
   const qty = Math.max(1, Math.floor(input.qty) || 1);
@@ -449,9 +507,9 @@ export function findStoreSubstitutes(input: {
       unitType: product.u,
     });
     if (score == null) continue;
-    const matchingPromos = input.storePromos
-      .filter((promo) => promo.items.includes(barcode))
-      .map(toPromoRule);
+    const matchingPromos = promosForBarcode(barcode, input.storePromos, input.promoIndex).map(
+      toPromoRule,
+    );
     const priced = priceLine(regularUnit, qty, matchingPromos);
     const measure = resolveProductMeasure({
       barcode,
@@ -487,12 +545,225 @@ export function findStoreSubstitutes(input: {
   return ranked.slice(0, limit).map((row) => row.candidate);
 }
 
+export type StoreSwapIndexRow = {
+  barcode: string;
+  product: CompactProduct;
+  regularUnit: number;
+  source: SubstituteSource;
+  coreNoun: string | null;
+};
+
+export type StoreSwapIndex = {
+  rows: StoreSwapIndexRow[];
+  byNoun: Map<string, StoreSwapIndexRow[]>;
+};
+
+export type CatalogSwapProfile = {
+  product: CompactProduct;
+  source: SubstituteSource;
+  coreNoun: string | null;
+};
+
+export function buildCatalogSwapProfiles(
+  catalog: Record<string, CompactProduct>,
+): Map<string, CatalogSwapProfile> {
+  const profiles = new Map<string, CatalogSwapProfile>();
+  for (const [barcode, product] of Object.entries(catalog)) {
+    if (!product?.n) continue;
+    const source: SubstituteSource = {
+      barcode,
+      name: product.n,
+      manufacturer: product.m,
+      unitValue: product.q,
+      unitType: product.u,
+    };
+    profiles.set(barcode, {
+      product,
+      source,
+      coreNoun: profileProduct(source).coreNoun,
+    });
+  }
+  return profiles;
+}
+
+export function buildStoreSwapIndex(
+  catalog: Record<string, CompactProduct>,
+  storePrices: Record<string, [number, number | null]>,
+  catalogProfiles?: Map<string, CatalogSwapProfile>,
+): StoreSwapIndex {
+  const rows: StoreSwapIndexRow[] = [];
+  const byNoun = new Map<string, StoreSwapIndexRow[]>();
+  const profiles = catalogProfiles ?? buildCatalogSwapProfiles(catalog);
+  for (const [barcode, priceRow] of Object.entries(storePrices)) {
+    const profile = profiles.get(barcode);
+    if (!profile) continue;
+    const regularUnit = priceRow[0];
+    if (!Number.isFinite(regularUnit) || regularUnit <= 0) continue;
+    const row = {
+      barcode,
+      product: profile.product,
+      regularUnit,
+      source: profile.source,
+      coreNoun: profile.coreNoun,
+    };
+    rows.push(row);
+    if (!profile.coreNoun) continue;
+    const list = byNoun.get(profile.coreNoun);
+    if (list) list.push(row);
+    else byNoun.set(profile.coreNoun, [row]);
+  }
+  return { rows, byNoun };
+}
+
+export function findCheaperEquivalent(input: {
+  original: SubstituteSource;
+  qty: number;
+  originalPayableUnit: number;
+  originalPayableTotal: number;
+  catalog: Record<string, CompactProduct>;
+  storePrices: Record<string, [number, number | null]>;
+  storePromos: CompactPromo[];
+  index?: StoreSwapIndex;
+  promoIndex?: Map<string, CompactPromo[]>;
+}): SwapCandidate | null {
+  const qty = Math.max(1, Math.floor(input.qty) || 1);
+  const originalProduct = input.catalog[input.original.barcode];
+  if (!originalProduct?.n) return null;
+  const originalMeasure = resolveProductMeasure(input.original);
+  const originalUnitAmount = comparableUnitAmount(
+    input.originalPayableUnit,
+    originalProduct,
+    originalMeasure,
+  );
+  if (originalUnitAmount == null) return null;
+
+  const originalNoun = profileProduct(input.original).coreNoun;
+  if (!originalNoun) return null;
+  const index = input.index ?? buildStoreSwapIndex(input.catalog, input.storePrices);
+  let best: SwapCandidate | null = null;
+
+  for (const row of index.byNoun.get(originalNoun) ?? []) {
+    if (row.barcode === input.original.barcode) continue;
+    const score = scoreSubstituteCandidate(input.original, row.source);
+    if (score == null) continue;
+    const matchingPromos = promosForBarcode(
+      row.barcode,
+      input.storePromos,
+      input.promoIndex,
+    ).map(toPromoRule);
+    const priced = priceLine(row.regularUnit, qty, matchingPromos);
+    if (priced.payableTotal >= input.originalPayableTotal) continue;
+    const measure = resolveProductMeasure(row.source);
+    const candidateUnitAmount = comparableUnitAmount(priced.payableUnit, row.product, measure);
+    if (candidateUnitAmount == null || candidateUnitAmount >= originalUnitAmount) continue;
+    const unit = computeUnitPrice({
+      price: priced.payableUnit,
+      unitValue: row.product.q,
+      unitType: row.product.u,
+    });
+    const candidate: SwapCandidate = {
+      barcode: row.barcode,
+      name: row.product.n,
+      manufacturer: cleanManufacturer(row.product.m),
+      unitDisplay: measure.display,
+      unitPriceText: substituteUnitPriceText(priced.payableUnit, row.product, measure),
+      payableUnit: priced.payableUnit,
+      payableTotal: priced.payableTotal,
+      promoDescription: priced.promo?.description ?? null,
+      score,
+      regularUnit: row.regularUnit,
+      regularTotal: priced.regularTotal,
+      promoEnd: priced.promo?.end ?? null,
+      savings: roundMoney(input.originalPayableTotal - priced.payableTotal),
+      unitPrice: unit?.amount ?? candidateUnitAmount,
+      unitPriceLabel: unit?.label ?? null,
+    };
+    if (
+      !best ||
+      candidate.payableTotal < best.payableTotal ||
+      (candidate.payableTotal === best.payableTotal && candidate.score > best.score)
+    ) {
+      best = candidate;
+    }
+  }
+
+  return best;
+}
+
+export function chosenSwapForLine(
+  line: SubstitutePricedLine,
+  selectedBarcode: string | undefined,
+): SwapCandidate | null {
+  if (!selectedBarcode || !line.found || !line.swapCandidate) return null;
+  return line.swapCandidate.barcode === selectedBarcode ? line.swapCandidate : null;
+}
+
 export function chosenSubstituteForLine(
   line: SubstitutePricedLine,
   selectedBarcode: string | undefined,
 ): SubstituteCandidate | null {
   if (!selectedBarcode || line.found) return null;
   return line.substitutes.find((candidate) => candidate.barcode === selectedBarcode) ?? null;
+}
+
+function storeTotalFromSubtotal(
+  store: SubstituteStoreView,
+  itemsSubtotal: number,
+  countedLines: number,
+): number | null {
+  if (!store.available || countedLines <= 0) return store.total;
+  if (store.deliveryFee != null) return roundMoney(itemsSubtotal + store.deliveryFee);
+  return itemsSubtotal;
+}
+
+export function applySwapChoices<T extends SubstituteStoreView>(
+  store: T,
+  swaps: Record<string, string> | undefined,
+): T & {
+  swapCount: number;
+  itemsSubtotal: number;
+  regularSubtotal: number;
+  promoSavings: number;
+  total: number | null;
+  belowMinOrder: boolean;
+} {
+  let itemsSubtotal = 0;
+  let regularSubtotal = 0;
+  let foundCount = 0;
+  let swapCount = 0;
+
+  for (const line of store.lines) {
+    if (!line.found || line.payableTotal == null) continue;
+    foundCount += 1;
+    const chosen = chosenSwapForLine(line, swaps?.[line.barcode]);
+    if (chosen) {
+      itemsSubtotal += chosen.payableTotal;
+      regularSubtotal += chosen.regularTotal;
+      swapCount += 1;
+      continue;
+    }
+    itemsSubtotal += line.payableTotal;
+    regularSubtotal += line.regularTotal ?? line.payableTotal;
+  }
+
+  itemsSubtotal = roundMoney(itemsSubtotal);
+  regularSubtotal = roundMoney(regularSubtotal);
+  const promoSavings = roundMoney(Math.max(0, regularSubtotal - itemsSubtotal));
+  const total =
+    swapCount > 0
+      ? storeTotalFromSubtotal(store, itemsSubtotal, foundCount)
+      : store.total;
+
+  return {
+    ...store,
+    swapCount,
+    itemsSubtotal: swapCount > 0 ? itemsSubtotal : store.itemsSubtotal,
+    regularSubtotal,
+    promoSavings,
+    total: swapCount > 0 ? total : store.total,
+    belowMinOrder:
+      swapCount > 0 ? isBelowMinOrder(store.minOrder, itemsSubtotal) : store.belowMinOrder,
+  };
 }
 
 export function applySubstituteChoices<T extends SubstituteStoreView>(
@@ -532,15 +803,22 @@ export function applySubstituteChoices<T extends SubstituteStoreView>(
 export function rankStoresWithSubstitutes<T extends SubstituteStoreView>(
   stores: T[],
   choices: SubstituteChoiceMap,
+  swaps: SwapChoiceMap = {},
 ): Array<
   T & {
     substituteCount: number;
+    swapCount: number;
     itemsSubtotal: number;
+    regularSubtotal: number;
+    promoSavings: number;
     total: number | null;
     belowMinOrder: boolean;
   }
 > {
-  const adjusted = stores.map((store) => applySubstituteChoices(store, choices[store.storeId]));
+  const adjusted = stores.map((store) => {
+    const swapped = applySwapChoices(store, swaps[store.storeId]);
+    return applySubstituteChoices(swapped, choices[store.storeId]);
+  });
   return adjusted.sort((a, b) => {
     if (a.available !== b.available) return a.available ? -1 : 1;
     if (a.fullCoverage !== b.fullCoverage) return a.fullCoverage ? -1 : 1;
@@ -569,12 +847,18 @@ export function missingSubstituteHint(missingCount: number, hasSubstitute: boole
 export function fillCartItemsWithSubstitutes(
   lines: SubstitutePricedLine[],
   choices: Record<string, string> | undefined,
+  swaps?: Record<string, string>,
 ): Array<{ barcode: string; name: string; qty: number }> {
   const items: Array<{ barcode: string; name: string; qty: number }> = [];
   for (const line of lines) {
     const qty = Math.min(99, Math.max(1, Math.floor(line.qty) || 1));
     if (line.found) {
-      items.push({ barcode: line.barcode, name: line.name, qty });
+      const swapped = chosenSwapForLine(line, swaps?.[line.barcode]);
+      if (swapped) {
+        items.push({ barcode: swapped.barcode, name: swapped.name, qty });
+      } else {
+        items.push({ barcode: line.barcode, name: line.name, qty });
+      }
       continue;
     }
     const chosen = chosenSubstituteForLine(line, choices?.[line.barcode]);
