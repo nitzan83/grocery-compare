@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ChpPanel from "@/components/ChpPanel";
+import CoupleListPanel from "@/components/CoupleListPanel";
 import FillCartModal from "@/components/FillCartModal";
 import PasteListModal from "@/components/PasteListModal";
 import ProductImage from "@/components/ProductImage";
@@ -40,6 +41,15 @@ import {
   usualBasketToItems,
   type UsualBasketItem,
 } from "@/lib/usual-basket";
+import {
+  clearCoupleListToken,
+  loadCoupleListToken,
+  loadCoupleNickname,
+  saveCoupleListToken,
+  saveCoupleNickname,
+} from "@/lib/couple-list-client";
+import { isValidCoupleListToken } from "@/lib/couple-list-token";
+import type { CoupleList, CoupleListOp } from "@/lib/couple-list-store";
 
 type SearchHit = {
   barcode: string;
@@ -191,6 +201,12 @@ export default function GroceryApp() {
   const [pasteListOpen, setPasteListOpen] = useState(false);
   const [usualBasket, setUsualBasket] = useState<UsualBasketItem[] | null>(null);
   const [comparisonInView, setComparisonInView] = useState(true);
+  const [coupleToken, setCoupleToken] = useState<string | null>(null);
+  const [coupleList, setCoupleList] = useState<CoupleList | null>(null);
+  const [coupleNickname, setCoupleNickname] = useState("");
+  const [coupleCreating, setCoupleCreating] = useState(false);
+  const [coupleSynced, setCoupleSynced] = useState(false);
+  const [coupleError, setCoupleError] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -208,6 +224,16 @@ export default function GroceryApp() {
     if (params.get("tab") === "chp") setTab("chp");
     setChpAddress(parseAddressParam(params));
     setUsualBasket(loadUsualBasket());
+    const listFromUrl = params.get("list");
+    const storedList = loadCoupleListToken();
+    const nextToken = isValidCoupleListToken(listFromUrl)
+      ? listFromUrl
+      : storedList;
+    if (nextToken) {
+      setCoupleToken(nextToken);
+      saveCoupleListToken(nextToken);
+    }
+    setCoupleNickname(loadCoupleNickname());
     setHydrated(true);
     fetch("/api/status")
       .then((res) => res.json())
@@ -256,7 +282,8 @@ export default function GroceryApp() {
     if (!hydrated) return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(basket));
     const params = new URLSearchParams();
-    if (basket.length > 0) params.set("b", serializeBasket(basket));
+    if (coupleToken) params.set("list", coupleToken);
+    else if (basket.length > 0) params.set("b", serializeBasket(basket));
     if (tab === "chp") params.set("tab", "chp");
     if (chpAddress) {
       params.set("addr", chpAddress.label);
@@ -265,11 +292,22 @@ export default function GroceryApp() {
     }
     const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}`;
     window.history.replaceState(null, "", next);
-  }, [basket, hydrated, tab, chpAddress]);
+  }, [basket, hydrated, tab, chpAddress, coupleToken]);
+
+  const comparisonBasket = useMemo(() => {
+    if (!coupleList) return basket;
+    return coupleList.items
+      .filter((item) => !item.checked && item.barcode)
+      .map((item) => ({
+        barcode: item.barcode as string,
+        qty: item.quantity,
+        name: item.name,
+      }));
+  }, [basket, coupleList]);
 
   useEffect(() => {
     if (!hydrated) return;
-    if (basket.length === 0) {
+    if (comparisonBasket.length === 0) {
       setComparison([]);
       return;
     }
@@ -278,7 +316,7 @@ export default function GroceryApp() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          items: basket.map(({ barcode, qty }) => ({ barcode, qty })),
+          items: comparisonBasket.map(({ barcode, qty }) => ({ barcode, qty })),
         }),
       })
         .then(async (res) => {
@@ -304,7 +342,7 @@ export default function GroceryApp() {
         .catch(() => setCompareError("לא ניתן לחשב השוואה כרגע."));
     }, 120);
     return () => window.clearTimeout(handle);
-  }, [basket, hydrated]);
+  }, [comparisonBasket, hydrated]);
 
   useEffect(() => {
     if (query.trim().length < 2) {
@@ -328,6 +366,49 @@ export default function GroceryApp() {
     return () => window.clearTimeout(handle);
   }, [toast]);
 
+  const refreshCoupleList = useCallback(async (token: string) => {
+    try {
+      const res = await fetch(`/api/couple-list/${token}`, { cache: "no-store" });
+      if (res.status === 404) {
+        clearCoupleListToken();
+        setCoupleToken(null);
+        setCoupleList(null);
+        setCoupleSynced(false);
+        setCoupleError("הרשימה המשותפת לא נמצאה.");
+        return;
+      }
+      if (!res.ok) throw new Error("load failed");
+      const data = (await res.json()) as { list: CoupleList };
+      setCoupleList(data.list);
+      setCoupleSynced(true);
+      setCoupleError(null);
+    } catch {
+      setCoupleSynced(false);
+      setCoupleError("לא ניתן לסנכרן את הרשימה המשותפת כרגע.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || !coupleToken) return;
+    void refreshCoupleList(coupleToken);
+    const interval = window.setInterval(() => {
+      void refreshCoupleList(coupleToken);
+    }, 5000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshCoupleList(coupleToken);
+    };
+    const onFocus = () => {
+      void refreshCoupleList(coupleToken);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [hydrated, coupleToken, refreshCoupleList]);
+
   useEffect(() => {
     const node = document.getElementById("comparison");
     if (!node) return;
@@ -339,10 +420,45 @@ export default function GroceryApp() {
     return () => observer.disconnect();
   }, []);
 
+  const patchCoupleList = useCallback(
+    async (op: CoupleListOp) => {
+      if (!coupleToken) return;
+      setCoupleSynced(false);
+      const res = await fetch(`/api/couple-list/${coupleToken}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(op),
+      });
+      if (!res.ok) {
+        setCoupleError("לא ניתן לעדכן את הרשימה המשותפת.");
+        setCoupleSynced(false);
+        return;
+      }
+      const data = (await res.json()) as { list: CoupleList };
+      setCoupleList(data.list);
+      setCoupleSynced(true);
+      setCoupleError(null);
+    },
+    [coupleToken],
+  );
+
   const addItem = useCallback((hit: { barcode: string; name?: string }) => {
+    if (coupleToken) {
+      void patchCoupleList({
+        op: "add",
+        item: {
+          barcode: hit.barcode,
+          name: hit.name || hit.barcode,
+          quantity: 1,
+          addedBy: coupleNickname || undefined,
+        },
+      });
+      if (hit.name) setToast(`נוסף לרשימה: ${hit.name}`);
+      return;
+    }
     setBasket((prev) => addBasketItem(prev, hit));
     if (hit.name) setToast(`נוסף לסל: ${hit.name}`);
-  }, []);
+  }, [coupleToken, coupleNickname, patchCoupleList]);
 
   const chooseSubstitute = useCallback(
     (storeId: string, missingBarcode: string, substituteBarcode: string) => {
@@ -363,6 +479,12 @@ export default function GroceryApp() {
   }, []);
 
   const changeQty = (barcode: string, delta: number) => {
+    if (coupleToken && coupleList) {
+      const row = coupleList.items.find((item) => !item.checked && item.barcode === barcode);
+      if (!row) return;
+      void patchCoupleList({ op: "update", id: row.id, quantity: row.quantity + delta });
+      return;
+    }
     setBasket((prev) => changeBasketQty(prev, barcode, delta));
   };
 
@@ -376,7 +498,16 @@ export default function GroceryApp() {
     const data = (await res.json()) as {
       items: Array<{ barcode: string; qty: number; name: string }>;
     };
-    setBasket(data.items.map((item) => ({ barcode: item.barcode, qty: item.qty, name: item.name })));
+    const items = data.items.map((item) => ({ barcode: item.barcode, qty: item.qty, name: item.name }));
+    if (coupleToken) {
+      await patchCoupleList({
+        op: "sync-from-basket",
+        items,
+        addedBy: coupleNickname || undefined,
+      });
+    } else {
+      setBasket(items);
+    }
     setSubstituteChoices({});
     setSwapChoices({});
   };
@@ -398,7 +529,7 @@ export default function GroceryApp() {
     () => rankedComparison.filter((store) => !store.available),
     [rankedComparison],
   );
-  const productCount = basketProductCount(basket);
+  const productCount = basketProductCount(comparisonBasket);
 
   const cheapestOffers = useMemo(() => findCheapestOffers(liveComparison), [liveComparison]);
   const twoStoreSplit = useMemo(
@@ -407,7 +538,7 @@ export default function GroceryApp() {
   );
 
   const namedBasket = useMemo(() => {
-    return basket.map((item) => {
+    return comparisonBasket.map((item) => {
       const namedLine = comparison[0]?.lines.find((row) => row.barcode === item.barcode);
       let unitPriceText: string | null = null;
       let bestPayable: number | null = null;
@@ -426,7 +557,7 @@ export default function GroceryApp() {
         cheapestLabel: cheapestOfferLabel(cheapestOffers[item.barcode]),
       };
     });
-  }, [basket, comparison, liveComparison, cheapestOffers]);
+  }, [comparisonBasket, comparison, liveComparison, cheapestOffers]);
 
   const cheapestLiveStore = useMemo(() => {
     const complete = liveComparison.find((store) => store.cheapestComplete && store.total != null);
@@ -503,6 +634,14 @@ export default function GroceryApp() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              data-couple-list-open
+              onClick={() => scrollToId("couple-list")}
+              className="rounded-full border border-[var(--accent)] bg-white px-3 py-1.5 text-sm font-semibold text-[var(--accent)]"
+            >
+              {coupleToken ? "רשימה משותפת · מסונכרן" : "רשימה משותפת לזוג"}
+            </button>
+            <button
+              type="button"
               data-basket-count
               onClick={() => {
                 if (productCount > 0) scrollToId("basket");
@@ -572,6 +711,56 @@ export default function GroceryApp() {
         )}
       </header>
 
+      <CoupleListPanel
+        list={coupleList}
+        token={coupleToken}
+        nickname={coupleNickname}
+        creating={coupleCreating}
+        synced={coupleSynced}
+        error={coupleError}
+        onNicknameChange={(value) => setCoupleNickname(saveCoupleNickname(value))}
+        onCreate={() => {
+          void (async () => {
+            setCoupleCreating(true);
+            setCoupleError(null);
+            try {
+              const res = await fetch("/api/couple-list", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  title: "הקניות שלנו",
+                  items: basket.map((item) => ({
+                    barcode: item.barcode,
+                    name: item.name,
+                    qty: item.qty,
+                  })),
+                  addedBy: coupleNickname || undefined,
+                }),
+              });
+              if (!res.ok) throw new Error("create failed");
+              const data = (await res.json()) as { token: string; list: CoupleList };
+              saveCoupleListToken(data.token);
+              setCoupleToken(data.token);
+              setCoupleList(data.list);
+              setCoupleSynced(true);
+              setToast("הרשימה המשותפת נוצרה");
+            } catch {
+              setCoupleError("לא ניתן ליצור רשימה משותפת כרגע.");
+            } finally {
+              setCoupleCreating(false);
+            }
+          })();
+        }}
+        onLeave={() => {
+          clearCoupleListToken();
+          setCoupleToken(null);
+          setCoupleList(null);
+          setCoupleSynced(false);
+        }}
+        onPatch={patchCoupleList}
+        onMatchItem={async () => undefined}
+      />
+
       <section className="mb-5 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
         <label className="mb-2 block text-sm font-medium" htmlFor="search">
           חיפוש מוצר לפי שם, יצרן או ברקוד
@@ -634,7 +823,7 @@ export default function GroceryApp() {
             className="mt-3 max-h-[420px] overflow-y-auto divide-y divide-[var(--line)] rounded-xl border border-[var(--line)] bg-white"
           >
             {hits.map((hit) => {
-              const qty = basketQty(basket, hit.barcode);
+              const qty = basketQty(comparisonBasket, hit.barcode);
               const inBasket = qty > 0;
               return (
                 <li
@@ -758,7 +947,14 @@ export default function GroceryApp() {
                   <button
                     type="button"
                     onClick={() => {
-                      setBasket((prev) => prev.filter((row) => row.barcode !== item.barcode));
+                      if (coupleToken && coupleList) {
+                        const row = coupleList.items.find(
+                          (entry) => !entry.checked && entry.barcode === item.barcode,
+                        );
+                        if (row) void patchCoupleList({ op: "remove", id: row.id });
+                      } else {
+                        setBasket((prev) => prev.filter((row) => row.barcode !== item.barcode));
+                      }
                       setSubstituteChoices((prev) => {
                         const next: SubstituteChoiceMap = {};
                         for (const [storeId, choices] of Object.entries(prev)) {
@@ -828,7 +1024,7 @@ export default function GroceryApp() {
           <>
             <h3 className="mb-3 text-base font-semibold">השוואת רשתות</h3>
             {compareError && <p className="mb-3 text-sm text-[var(--warn)]">{compareError}</p>}
-            {basket.length === 0 ? (
+            {comparisonBasket.length === 0 ? (
               <p className="text-sm text-[var(--muted)]">ההשוואה תופיע אחרי הוספת מוצרים לסל.</p>
             ) : (
               <div className="grid gap-3">
@@ -928,7 +1124,15 @@ export default function GroceryApp() {
         <PasteListModal
           onClose={() => setPasteListOpen(false)}
           onAdd={(items) => {
-            setBasket((prev) => mergeBasketItems(prev, items));
+            if (coupleToken) {
+              void patchCoupleList({
+                op: "sync-from-basket",
+                items,
+                addedBy: coupleNickname || undefined,
+              });
+            } else {
+              setBasket((prev) => mergeBasketItems(prev, items));
+            }
             setPasteListOpen(false);
             setToast(`נוספו לסל ${items.length} מוצרים מהרשימה`);
           }}

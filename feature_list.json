@@ -14,6 +14,7 @@
     { "id": "substitutes", "title": "Opt-in strict substitutes for missing online items", "status": "done" },
     { "id": "conditional-promos", "title": "Ignore basket-threshold and placeholder promo prices", "status": "done" },
     { "id": "swap-save", "title": "Opt-in swap-and-save for cheaper equivalent in-stock items", "status": "done" },
-    { "id": "two-store-split", "title": "Honest 2-store split when it saves at least ₪10", "status": "done" }
+    { "id": "two-store-split", "title": "Honest 2-store split when it saves at least ₪10", "status": "done" },
+    { "id": "couple-list", "title": "Shared couple shopping list with live sync and no accounts", "status": "done" }
   ]
 }
