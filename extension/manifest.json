@@ -2,14 +2,18 @@
   "manifest_version": 3,
   "name": "Grocery Compare — מילוי עגלה בקליק",
   "version": "1.0.0",
-  "description": "ממלא את עגלת הקניות בקרפור, רמי לוי ושופרסל מתוך Grocery Compare. לא מבצע תשלום או שליחת הזמנה.",
+  "description": "ממלא את עגלת הקניות בקרפור, רמי לוי, שופרסל, ויקטורי, חצי חינם ומחסני השוק מתוך Grocery Compare. לא מבצע תשלום או שליחת הזמנה.",
   "permissions": ["storage", "tabs", "scripting"],
   "host_permissions": [
     "https://grocery-compare-xi-virid.vercel.app/*",
     "http://localhost:3000/*",
     "https://www.carrefour.co.il/*",
     "https://www.rami-levy.co.il/*",
-    "https://www.shufersal.co.il/*"
+    "https://www.shufersal.co.il/*",
+    "https://www.victoryonline.co.il/*",
+    "https://victoryonline.co.il/*",
+    "https://shop.hazi-hinam.co.il/*",
+    "https://www.mck.co.il/*"
   ],
   "background": {
     "service_worker": "background.js"

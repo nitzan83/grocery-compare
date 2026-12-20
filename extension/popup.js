@@ -2,6 +2,9 @@ const STORE_NAMES = {
   carrefour: "קרפור",
   "rami-levy": "רמי לוי",
   shufersal: "שופרסל",
+  victory: "ויקטורי",
+  "hatzi-hinam": "חצי חינם",
+  "mahsanei-hashuk": "מחסני השוק",
 };
 
 const STATUS_LABELS = {

@@ -1,4 +1,11 @@
-const ALLOWED_STORES = new Set(["carrefour", "rami-levy", "shufersal"]);
+const ALLOWED_STORES = new Set([
+  "carrefour",
+  "rami-levy",
+  "shufersal",
+  "victory",
+  "hatzi-hinam",
+  "mahsanei-hashuk",
+]);
 const JOB_TTL_MS = 10 * 60 * 1000;
 const PAGE_ORIGINS = [
   "https://grocery-compare-xi-virid.vercel.app",
@@ -20,6 +27,21 @@ const STORE_TABS = {
     url: "https://www.shufersal.co.il/online/he",
     host: "www.shufersal.co.il",
     nameHe: "שופרסל",
+  },
+  victory: {
+    url: "https://www.victoryonline.co.il/",
+    host: "www.victoryonline.co.il",
+    nameHe: "ויקטורי",
+  },
+  "hatzi-hinam": {
+    url: "https://shop.hazi-hinam.co.il/",
+    host: "shop.hazi-hinam.co.il",
+    nameHe: "חצי חינם",
+  },
+  "mahsanei-hashuk": {
+    url: "https://www.mck.co.il/",
+    host: "www.mck.co.il",
+    nameHe: "מחסני השוק",
   },
 };
 

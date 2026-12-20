@@ -24,28 +24,72 @@
     "www.carrefour.co.il": "carrefour",
     "www.rami-levy.co.il": "rami-levy",
     "www.shufersal.co.il": "shufersal",
+    "www.victoryonline.co.il": "victory",
+    "victoryonline.co.il": "victory",
+    "shop.hazi-hinam.co.il": "hatzi-hinam",
+    "www.mck.co.il": "mahsanei-hashuk",
   };
 
   const CART_URLS = {
     carrefour: "https://www.carrefour.co.il/",
     "rami-levy": "https://www.rami-levy.co.il/he/online/market",
     shufersal: "https://www.shufersal.co.il/online/he/cart",
+    victory: "https://www.victoryonline.co.il/",
+    "hatzi-hinam": "https://shop.hazi-hinam.co.il/",
+    "mahsanei-hashuk": "https://www.mck.co.il/",
   };
 
   const storeId = STORE_HOSTS[location.hostname];
   if (!storeId) return;
+
+  const SESSION_KEY = "gc_fill_session";
 
   const state = {
     cancelled: false,
     paused: false,
     running: false,
     activeJobTs: 0,
+    activeJob: null,
     added: 0,
     skipped: [],
     total: 0,
     doneCount: 0,
     resume: null,
   };
+
+  function persistSession() {
+    if (!state.activeJob) return;
+    try {
+      sessionStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({
+          job: state.activeJob,
+          doneCount: state.doneCount,
+          added: state.added,
+          skipped: state.skipped,
+          status: "running",
+        }),
+      );
+    } catch {
+      /* sessionStorage may be blocked */
+    }
+  }
+
+  function readSession() {
+    try {
+      return JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+    } catch {
+      return null;
+    }
+  }
+
+  function clearSession() {
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
 
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -500,105 +544,416 @@
     }
   }
 
-  function carrefourSearchInput() {
+  const CHECKOUT_RE = /לתשלום|לקופה|checkout|payment|תשלום|שליחת הזמנה|אמצעי תשלום|כרטיס אשראי/i;
+
+  function isVisible(node) {
+    if (!node || !(node instanceof Element)) return false;
+    const style = window.getComputedStyle(node);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+    return Boolean(node.offsetWidth || node.offsetHeight || node.getClientRects().length);
+  }
+
+  function visibleAll(selector, root = document) {
+    return [...root.querySelectorAll(selector)].filter(isVisible);
+  }
+
+  function safeClick(node) {
+    if (!node) return false;
+    const label = `${node.getAttribute?.("aria-label") || ""} ${node.textContent || ""} ${node.getAttribute?.("href") || ""}`;
+    if (CHECKOUT_RE.test(label)) return false;
+    node.click();
+    return true;
+  }
+
+  function nameTokens(name) {
+    return String(name || "")
+      .replace(/[^\u0590-\u05FFa-zA-Z0-9]+/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter((token) => token.length >= 2)
+      .slice(0, 4);
+  }
+
+  function textMatchesName(text, name) {
+    const tokens = nameTokens(name);
+    if (!tokens.length) return false;
+    const haystack = String(text || "");
+    return tokens.every((token) => haystack.includes(token));
+  }
+
+  async function pauseForUser(message) {
+    showPause(message);
+    state.paused = true;
+    await waitIfPaused();
+  }
+
+  function openDialogs() {
+    return [
+      ...document.querySelectorAll('[role="dialog"], [data-slot="dialog-content"], .modal, sp-dialog, .address-modal'),
+    ].filter((node) => {
+      const stateAttr = node.getAttribute("data-state");
+      if (stateAttr === "closed") return false;
+      return isVisible(node) || stateAttr === "open";
+    });
+  }
+
+  function selfPointSearchInput() {
     return (
+      visibleAll("input.search-input[type=search]")[0] ||
+      visibleAll('input[aria-label*="חיפוש"]')[0] ||
       document.querySelector("input.search-input[type=search]") ||
       document.querySelector('input[aria-label*="חיפוש"]')
     );
   }
 
-  function carrefourAddressDialog() {
-    const dialogs = [
-      ...document.querySelectorAll('[role="dialog"], .modal, sp-dialog, .address-modal'),
-    ];
-    return dialogs.find((node) => /כתובת|סניף|משלוח|איסוף/.test(node.textContent || ""));
+  function selfPointAddressDialog() {
+    return openDialogs().find((node) => /כתובת|סניף|משלוח|איסוף/.test(node.textContent || ""));
   }
 
-  async function waitForCarrefourTile(item) {
+  function tileBarcodeHit(tile, barcode) {
+    const wanted = digits(barcode);
+    if (!wanted) return false;
+    const html = tile.outerHTML || "";
+    const attr = tile.getAttribute("barcode") || tile.getAttribute("data-barcode") || "";
+    return digits(attr) === wanted || html.includes(wanted) || digits(tile.textContent).includes(wanted);
+  }
+
+  async function waitForSelfPointTile(item, allowSingle) {
     const started = Date.now();
-    const wanted = digits(item.barcode);
-    while (Date.now() - started < 5000) {
+    while (Date.now() - started < 6000) {
       const tiles = [...document.querySelectorAll("sp-product")];
       const match =
-        tiles.find((tile) => digits(tile.textContent).includes(wanted)) ||
-        tiles.find((tile) => (tile.getAttribute("barcode") || "") === item.barcode) ||
-        (tiles.length === 1 ? tiles[0] : null);
+        tiles.find((tile) => tileBarcodeHit(tile, item.barcode)) ||
+        tiles.find((tile) => textMatchesName(tile.textContent, item.name)) ||
+        (allowSingle && tiles.length === 1 ? tiles[0] : null);
       if (match) return match;
       await sleep(200);
     }
-    return document.querySelector("sp-product");
+    const tiles = [...document.querySelectorAll("sp-product")];
+    return (
+      tiles.find((tile) => tileBarcodeHit(tile, item.barcode)) ||
+      tiles.find((tile) => textMatchesName(tile.textContent, item.name)) ||
+      (allowSingle && tiles.length === 1 ? tiles[0] : null)
+    );
   }
 
-  async function fillCarrefour(items) {
+  async function searchSelfPoint(query) {
+    const input = selfPointSearchInput();
+    if (input) {
+      input.focus();
+      setNativeValue(input, query);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, keyCode: 13 }));
+      input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true, keyCode: 13 }));
+      await sleep(900);
+      return;
+    }
+    persistSession();
+    location.assign(`/search/${encodeURIComponent(query)}`);
+    await sleep(1400);
+  }
+
+  async function fillSelfPoint(items, storeName) {
     for (const item of items) {
       if (state.cancelled) break;
       await waitIfPaused();
-      if (carrefourAddressDialog()) {
-        showPause("יש לבחור כתובת או סניף בקרפור ואז ללחוץ 'המשך מילוי'");
-        state.paused = true;
-        await waitIfPaused();
+      if (selfPointAddressDialog()) {
+        await pauseForUser(`יש לבחור כתובת או סניף ב${storeName} ואז ללחוץ 'המשך מילוי'`);
         if (state.cancelled) break;
       }
-      const input = carrefourSearchInput();
-      if (input) {
-        input.focus();
-        setNativeValue(input, item.barcode);
-        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, keyCode: 13 }));
-        input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true, keyCode: 13 }));
-      } else {
-        location.assign(`/search/${encodeURIComponent(item.barcode)}`);
-        await sleep(1200);
+      renderHud(`מחפש ${item.name || item.barcode}`);
+      await searchSelfPoint(digits(item.barcode) || item.barcode);
+      let tile = await waitForSelfPointTile(item, true);
+      if (!tile && item.name) {
+        await searchSelfPoint(item.name);
+        tile = await waitForSelfPointTile(item, false);
       }
-      const tile = await waitForCarrefourTile(item);
-      if (carrefourAddressDialog()) {
-        showPause("יש לבחור כתובת או סניף בקרפור ואז ללחוץ 'המשך מילוי'");
-        state.paused = true;
-        await waitIfPaused();
+      if (selfPointAddressDialog()) {
+        await pauseForUser(`יש לבחור כתובת או סניף ב${storeName} ואז ללחוץ 'המשך מילוי'`);
       }
       const addButton = tile?.querySelector("button.add-to-cart:not(.select)");
       const label = (addButton?.textContent || "").trim();
       if (!addButton || label === "בחרו") {
-        skip(item, tile ? "לא נמצא כפתור הוספה" : "לא נמצא בקרפור");
+        skip(item, tile ? "לא נמצא כפתור הוספה" : `לא נמצא ב${storeName}`);
+      } else if (!safeClick(addButton)) {
+        skip(item, "הוספה לעגלה נחסמה");
       } else {
-        addButton.click();
         await sleep(350);
         if (item.qty > 1) {
-          const plus = tile.querySelector("sp-quantity button.plus") || document.querySelector("sp-quantity button.plus");
+          const plus =
+            tile.querySelector("sp-quantity button.plus") || document.querySelector("sp-quantity button.plus");
           for (let i = 1; i < item.qty; i += 1) {
-            plus?.click();
+            safeClick(plus);
             await sleep(220);
           }
         }
         state.added += 1;
       }
       state.doneCount += 1;
+      persistSession();
       renderHud();
       reportProgress();
       await sleep(280);
     }
   }
 
-  async function runJob(job) {
+  function victorySearchInput() {
+    return (
+      visibleAll('input[data-ew-id="site-search-input"]')[0] ||
+      document.querySelector('input[data-ew-id="site-search-input"]')
+    );
+  }
+
+  function victoryNoticeDialog() {
+    return openDialogs().find((node) => /MaxCard|סטייה במשקל|הבנתי/.test(node.textContent || ""));
+  }
+
+  function victoryAddressOrLoginDialog() {
+    return openDialogs().find((node) => {
+      const text = node.textContent || "";
+      if (/MaxCard|סטייה במשקל/.test(text)) return false;
+      return /לאן שולחים|כתובת|משלוח|איסוף|התחברות|סיסמה|קוד אימות/.test(text);
+    });
+  }
+
+  async function settleVictoryDialogs() {
+    const notice = victoryNoticeDialog();
+    if (notice) {
+      const understood = [...notice.querySelectorAll("button")].find(
+        (button) => (button.textContent || "").trim() === "הבנתי",
+      );
+      if (understood) {
+        safeClick(understood);
+        await sleep(350);
+      }
+    }
+    if (victoryAddressOrLoginDialog()) {
+      await pauseForUser("יש לבחור משלוח או להתחבר בויקטורי ואז ללחוץ 'המשך מילוי'");
+    }
+  }
+
+  async function searchVictory(query) {
+    const input = victorySearchInput();
+    if (input) {
+      input.focus();
+      setNativeValue(input, query);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, keyCode: 13 }));
+      input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true, keyCode: 13 }));
+    }
+    const started = Date.now();
+    while (Date.now() - started < 2500) {
+      const current = new URLSearchParams(location.search).get("q");
+      if (location.pathname.startsWith("/search") && current === query) return;
+      await sleep(150);
+    }
+    persistSession();
+    location.assign(`/search?q=${encodeURIComponent(query)}`);
+    await sleep(1600);
+  }
+
+  function victoryCards() {
+    return [...document.querySelectorAll('article[data-component="product-card"]')];
+  }
+
+  function matchVictoryCard(item, allowSingle) {
+    const cards = victoryCards();
+    const wanted = digits(item.barcode);
+    return (
+      cards.find((card) => (card.innerHTML || "").includes(wanted)) ||
+      cards.find((card) => textMatchesName(card.textContent, item.name)) ||
+      (allowSingle && cards.length === 1 ? cards[0] : null)
+    );
+  }
+
+  async function waitForVictoryCard(item, allowSingle) {
+    const started = Date.now();
+    while (Date.now() - started < 6000) {
+      const card = matchVictoryCard(item, allowSingle);
+      if (card) return card;
+      await sleep(200);
+    }
+    return matchVictoryCard(item, allowSingle);
+  }
+
+  function victoryAddButton(card) {
+    return (
+      visibleAll('button[aria-label="הוספה לסל"]', card)[0] ||
+      visibleAll('button[data-action="quantity-increase"]', card)[0]
+    );
+  }
+
+  function victoryIncreaseButton(card) {
+    return visibleAll('button[data-action="quantity-increase"]', card)[0];
+  }
+
+  async function fillVictory(items) {
+    for (const item of items) {
+      if (state.cancelled) break;
+      await waitIfPaused();
+      await settleVictoryDialogs();
+      if (state.cancelled) break;
+      renderHud(`מחפש ${item.name || item.barcode}`);
+      const barcode = digits(item.barcode) || item.barcode;
+      await searchVictory(barcode);
+      await settleVictoryDialogs();
+      let card = await waitForVictoryCard(item, true);
+      if (!card && item.name) {
+        await searchVictory(item.name);
+        await settleVictoryDialogs();
+        card = await waitForVictoryCard(item, false);
+      }
+      const addButton = card ? victoryAddButton(card) : null;
+      if (!card || !addButton) {
+        skip(item, card ? "לא נמצא כפתור הוספה" : "לא נמצא בויקטורי");
+      } else if (!safeClick(addButton)) {
+        skip(item, "הוספה לעגלה נחסמה");
+      } else {
+        await sleep(400);
+        await settleVictoryDialogs();
+        for (let i = 1; i < item.qty; i += 1) {
+          const plus = victoryIncreaseButton(card) || victoryAddButton(card);
+          if (!plus || !safeClick(plus)) break;
+          await sleep(240);
+          await settleVictoryDialogs();
+        }
+        state.added += 1;
+      }
+      state.doneCount += 1;
+      persistSession();
+      renderHud();
+      reportProgress();
+      await sleep(280);
+    }
+  }
+
+  function hatziSearchInput() {
+    return visibleAll("input#headerSearchInput")[0] || document.querySelector("input#headerSearchInput");
+  }
+
+  function hatziAddressDialog() {
+    return openDialogs().find((node) => /כתובת|משלוח|איסוף|התחבר|סיסמה/.test(node.textContent || ""));
+  }
+
+  function hatziCubes() {
+    return [...document.querySelectorAll("app-product-cube-new, .product_cube")];
+  }
+
+  function hatziCubeRoot(node) {
+    return node.closest("app-product-cube-new, .product_cube, .product-cube-container") || node;
+  }
+
+  function matchHatziCube(item, allowSingle) {
+    const wanted = digits(item.barcode);
+    const links = [...document.querySelectorAll('a[href*="/catalog/products/"]')];
+    const link = links.find((anchor) => {
+      const href = anchor.getAttribute("href") || "";
+      return href.includes(`/catalog/products/`) && href.includes(`/${wanted}/`);
+    });
+    if (link) return hatziCubeRoot(link);
+    const cubes = [...new Set(hatziCubes().map(hatziCubeRoot))];
+    return (
+      cubes.find((cube) => (cube.innerHTML || "").includes(`/${wanted}/`) || (cube.innerHTML || "").includes(wanted)) ||
+      cubes.find((cube) => textMatchesName(cube.textContent, item.name)) ||
+      (allowSingle && cubes.length === 1 ? cubes[0] : null)
+    );
+  }
+
+  async function waitForHatziCube(item, allowSingle) {
+    const started = Date.now();
+    while (Date.now() - started < 7000) {
+      const cube = matchHatziCube(item, allowSingle);
+      if (cube) return cube;
+      await sleep(200);
+    }
+    return matchHatziCube(item, allowSingle);
+  }
+
+  async function searchHatzi(query) {
+    const input = hatziSearchInput();
+    if (input) {
+      input.focus();
+      setNativeValue(input, query);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, keyCode: 13 }));
+      input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true, keyCode: 13 }));
+      await sleep(900);
+    }
+    if (!location.pathname.includes("/searchResults/")) {
+      persistSession();
+      location.assign(`/searchResults/${encodeURIComponent(query)}`);
+      await sleep(1600);
+    } else if (!decodeURIComponent(location.pathname).includes(query)) {
+      persistSession();
+      location.assign(`/searchResults/${encodeURIComponent(query)}`);
+      await sleep(1600);
+    }
+  }
+
+  async function fillHatziHinam(items) {
+    for (const item of items) {
+      if (state.cancelled) break;
+      await waitIfPaused();
+      if (hatziAddressDialog()) {
+        await pauseForUser("יש לבחור כתובת או להתחבר בחצי חינם ואז ללחוץ 'המשך מילוי'");
+        if (state.cancelled) break;
+      }
+      renderHud(`מחפש ${item.name || item.barcode}`);
+      const barcode = digits(item.barcode) || item.barcode;
+      await searchHatzi(barcode);
+      let cube = await waitForHatziCube(item, true);
+      if (!cube && item.name) {
+        await searchHatzi(item.name);
+        cube = await waitForHatziCube(item, false);
+      }
+      if (hatziAddressDialog()) {
+        await pauseForUser("יש לבחור כתובת או להתחבר בחצי חינם ואז ללחוץ 'המשך מילוי'");
+      }
+      const addButton =
+        cube?.querySelector(".product_cube-add") ||
+        (cube?.classList?.contains("product_cube-add") ? cube : null);
+      if (!cube || !addButton) {
+        skip(item, cube ? "לא נמצא כפתור הוספה" : "לא נמצא בחצי חינם");
+      } else {
+        for (let i = 0; i < item.qty; i += 1) {
+          if (!safeClick(addButton)) break;
+          await sleep(260);
+        }
+        state.added += 1;
+      }
+      state.doneCount += 1;
+      persistSession();
+      renderHud();
+      reportProgress();
+      await sleep(280);
+    }
+  }
+
+  async function runJob(job, resume) {
     if (!job || job.storeId !== storeId || !Array.isArray(job.items) || state.running) return;
     if (job.timestamp && job.timestamp === state.activeJobTs) return;
     state.activeJobTs = job.timestamp || Date.now();
+    state.activeJob = job;
     state.running = true;
     state.cancelled = false;
     state.paused = false;
-    state.added = 0;
-    state.skipped = [];
+    state.added = resume?.added || 0;
+    state.skipped = Array.isArray(resume?.skipped) ? resume.skipped : [];
     state.total = job.items.length;
-    state.doneCount = 0;
-    renderHud("מתחיל למלא את העגלה");
+    state.doneCount = resume?.doneCount || 0;
+    persistSession();
+    renderHud(state.doneCount ? "ממשיך למלא את העגלה" : "מתחיל למלא את העגלה");
 
+    const remaining = job.items.slice(state.doneCount);
     try {
-      if (storeId === "rami-levy") await fillRamiLevy(job.items);
-      else if (storeId === "shufersal") await fillShufersal(job.items);
-      else await fillCarrefour(job.items);
+      if (storeId === "rami-levy") await fillRamiLevy(remaining);
+      else if (storeId === "shufersal") await fillShufersal(remaining);
+      else if (storeId === "victory") await fillVictory(remaining);
+      else if (storeId === "hatzi-hinam") await fillHatziHinam(remaining);
+      else if (storeId === "mahsanei-hashuk") await fillSelfPoint(remaining, "מחסני השוק");
+      else await fillSelfPoint(remaining, "קרפור");
     } catch (error) {
       skip({ barcode: "", name: "מילוי" }, error?.message || "המילוי נכשל");
     }
 
+    clearSession();
     showDone();
     sendChromeMessage({
       type: "GC_FILL_DONE",
@@ -629,5 +984,10 @@
     sendChromeMessage({ type: "GC_GET_JOB", storeId }, (response) => {
       if (response?.job) runJob(response.job);
     });
+  }
+
+  const saved = readSession();
+  if (saved?.status === "running" && saved.job?.storeId === storeId && Array.isArray(saved.job.items)) {
+    runJob(saved.job, saved);
   }
 })();

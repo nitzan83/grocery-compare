@@ -32,11 +32,15 @@ const userscriptHeader = `// ==UserScript==
 // @name Grocery Compare — מילוי עגלה בקליק
 // @namespace https://grocery-compare-xi-virid.vercel.app/
 // @version 0.1.0
-// @description ממלא את עגלת הקניות בקרפור, רמי לוי ושופרסל מתוך Grocery Compare. לא מבצע תשלום או שליחת הזמנה.
+// @description ממלא את עגלת הקניות בקרפור, רמי לוי, שופרסל, ויקטורי, חצי חינם ומחסני השוק מתוך Grocery Compare. לא מבצע תשלום או שליחת הזמנה.
 // @match https://grocery-compare-xi-virid.vercel.app/*
 // @match https://www.carrefour.co.il/*
 // @match https://www.rami-levy.co.il/*
 // @match https://www.shufersal.co.il/*
+// @match https://www.victoryonline.co.il/*
+// @match https://victoryonline.co.il/*
+// @match https://shop.hazi-hinam.co.il/*
+// @match https://www.mck.co.il/*
 // @grant none
 // @run-at document-idle
 // ==/UserScript==
