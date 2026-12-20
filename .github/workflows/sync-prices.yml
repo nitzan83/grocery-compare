@@ -19,6 +19,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run sync:prices
+      - run: npm run record:snapshot
       - name: Commit updated catalog
         run: |
           git config user.name "github-actions[bot]"
