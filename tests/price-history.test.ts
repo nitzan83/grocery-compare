@@ -160,7 +160,9 @@ describe("seeded real snapshot store", () => {
     const snapshots = loadPriceSnapshots();
     expect(index.snapshots.length).toBe(snapshots.length);
     expect(snapshots.length).toBeGreaterThanOrEqual(2);
-    expect(snapshots.map((row) => row.date)).toEqual(["2026-12-19", "2026-12-20"]);
+    expect(snapshots.map((row) => row.date)).toEqual(index.snapshots.map((row) => row.date));
+    expect(snapshots.map((row) => row.date).slice(0, 2)).toEqual(["2026-12-19", "2026-12-20"]);
+    expect(snapshots.map((row) => row.date)).toContain("2026-12-21");
     for (const snapshot of snapshots) {
       expect(snapshot.source.startsWith("git:") || snapshot.source.startsWith("live-prices")).toBe(
         true,
@@ -169,8 +171,12 @@ describe("seeded real snapshot store", () => {
     }
     const lotus = lookupBarcodeHistory(snapshots, "5410126116953");
     const rami = lotus.stores.find((store) => store.storeId === "rami-levy");
-    expect(rami?.points.map((point) => point.date)).toEqual(["2026-12-19", "2026-12-20"]);
+    expect(rami?.points.slice(0, 2).map((point) => point.date)).toEqual([
+      "2026-12-19",
+      "2026-12-20",
+    ]);
     expect(rami?.points[0]?.price).toBe(19.7);
     expect(rami?.points[1]?.price).toBe(12.8);
+    expect(rami?.points.find((point) => point.date === "2026-12-21")?.price).toBe(12.8);
   });
 });
