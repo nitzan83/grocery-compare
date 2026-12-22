@@ -18,6 +18,7 @@
     { "id": "couple-list", "title": "Shared couple shopping list with live sync and no accounts", "status": "done" },
     { "id": "delivery-slots", "title": "Live delivery slot and coverage lookup by Israeli address", "status": "done" },
     { "id": "pwa", "title": "Installable PWA with iPhone Home Screen icon", "status": "done" },
-    { "id": "price-history", "title": "Real daily price history and basket price delta", "status": "done" }
+    { "id": "price-history", "title": "Real daily price history and basket price delta", "status": "done" },
+    { "id": "mcp-handoff", "title": "Public MCP server and 24h AI-agent basket handoff", "status": "done" }
   ]
 }

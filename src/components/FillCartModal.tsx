@@ -40,8 +40,16 @@ import {
   type RemoteFillProgress,
   type RemoteFillStatus,
 } from "@/lib/remote-fill-code";
+import { MCP_ENDPOINT_URL } from "@/lib/public-app";
 
-type ModalTab = "desktop" | "ios" | "express" | "remote";
+type ModalTab = "desktop" | "ios" | "express" | "remote" | "ai";
+
+type BasketHandoffUi = {
+  token: string;
+  url: string;
+  expiresAt: string;
+  prompt: string;
+};
 
 const STEP_COPY: Record<
   SafariSetupStepId,
@@ -125,6 +133,10 @@ export default function FillCartModal({
   const [remoteProgress, setRemoteProgress] = useState<RemoteFillProgress | null>(null);
   const [remoteError, setRemoteError] = useState<string | null>(null);
   const [remoteSending, setRemoteSending] = useState(false);
+  const [handoff, setHandoff] = useState<BasketHandoffUi | null>(null);
+  const [handoffLoading, setHandoffLoading] = useState(false);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [handoffPreview, setHandoffPreview] = useState<string | null>(null);
   const storeName = STORE_FILL_NAMES[storeId];
   const storeFillUrl = useMemo(() => buildStoreFillUrl(storeId, items), [storeId, items]);
   const doneCount = expressDoneCount(items, progress);
@@ -145,6 +157,9 @@ export default function FillCartModal({
     const savedCode = loadRemoteFillCode(window.localStorage);
     setRemoteCode(savedCode);
     setRemoteEditing(!savedCode);
+    setHandoff(null);
+    setHandoffError(null);
+    setHandoffPreview(null);
     refreshUserscript();
   }, [items, refreshUserscript, storeId]);
 
@@ -324,6 +339,56 @@ export default function FillCartModal({
     };
   }, [remoteCode, remoteJobId, remoteStatus]);
 
+  const createAiHandoff = useCallback(async () => {
+    setHandoffLoading(true);
+    setHandoffError(null);
+    try {
+      const response = await fetch("/api/basket-handoff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storeId,
+          items: items.map((item) => ({
+            barcode: item.barcode,
+            quantity: item.qty,
+            name: item.name,
+          })),
+        }),
+      });
+      const payload = (await response.json()) as BasketHandoffUi & { error?: string };
+      if (!response.ok || !payload.token || !payload.url || !payload.prompt) {
+        throw new Error(payload.error || "לא ניתן ליצור קישור לסוכן");
+      }
+      setHandoff({
+        token: payload.token,
+        url: payload.url,
+        expiresAt: payload.expiresAt,
+        prompt: payload.prompt,
+      });
+      try {
+        const preview = await fetch(payload.url, { cache: "no-store" });
+        if (preview.ok) {
+          setHandoffPreview(JSON.stringify(await preview.json(), null, 2));
+        } else {
+          setHandoffPreview(null);
+        }
+      } catch {
+        setHandoffPreview(null);
+      }
+    } catch (error) {
+      setHandoff(null);
+      setHandoffPreview(null);
+      setHandoffError(error instanceof Error ? error.message : "לא ניתן ליצור קישור לסוכן");
+    } finally {
+      setHandoffLoading(false);
+    }
+  }, [items, storeId]);
+
+  useEffect(() => {
+    if (tab !== "ai" || handoff || handoffLoading || handoffError) return;
+    void createAiHandoff();
+  }, [createAiHandoff, handoff, handoffError, handoffLoading, tab]);
+
   const tabClass = (id: ModalTab) =>
     `min-h-11 rounded-full px-2 py-2 text-center text-xs font-semibold sm:px-3 sm:text-sm ${
       tab === id ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"
@@ -366,7 +431,7 @@ export default function FillCartModal({
         <div
           role="tablist"
           aria-label="אופן מילוי העגלה"
-          className="mt-4 grid grid-cols-2 gap-1 rounded-2xl border border-[var(--line)] bg-white p-1 sm:grid-cols-4"
+          className="mt-4 grid grid-cols-2 gap-1 rounded-2xl border border-[var(--line)] bg-white p-1 sm:grid-cols-3"
         >
           <button
             type="button"
@@ -407,6 +472,16 @@ export default function FillCartModal({
             className={tabClass("remote")}
           >
             שלח למחשב (Chrome)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "ai"}
+            data-fill-tab="ai"
+            onClick={() => setTab("ai")}
+            className={tabClass("ai")}
+          >
+            שלח לסוכן AI
           </button>
         </div>
 
@@ -801,6 +876,101 @@ export default function FillCartModal({
                   ? remoteError
                   : remoteFillStatusLabel(remoteStatus, remoteProgress, remoteError)}
               </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {tab === "ai" ? (
+          <section className="mt-4 space-y-3" data-fill-section="ai">
+            <h3 className="text-lg font-semibold">שלח לסוכן AI</h3>
+            <p className="text-sm text-[var(--muted)]">
+              יוצרים קישור ל-24 שעות עם הסל של {storeName}. הסוכן ממלא רק את העגלה — בלי תשלום או
+              שליחת הזמנה.
+            </p>
+            {handoffLoading ? (
+              <p data-ai-handoff-status="loading" className="text-sm text-[var(--muted)]">
+                יוצרים קישור מאובטח לסוכן...
+              </p>
+            ) : null}
+            {handoffError ? (
+              <div className="space-y-2">
+                <p data-ai-handoff-status="error" className="text-sm text-[var(--warn)]">
+                  {handoffError}
+                </p>
+                <button
+                  type="button"
+                  data-ai-handoff-retry
+                  onClick={() => {
+                    setHandoffError(null);
+                    void createAiHandoff();
+                  }}
+                  className="inline-flex min-h-12 items-center rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white"
+                >
+                  יצירת קישור לסוכן AI
+                </button>
+              </div>
+            ) : null}
+            {handoff ? (
+              <>
+                <p className="text-sm">
+                  קישור הסל בתוקף עד {new Date(handoff.expiresAt).toLocaleString("he-IL")}
+                </p>
+                <a
+                  data-ai-handoff-url
+                  href={handoff.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block break-all rounded-2xl border border-[var(--line)] bg-white px-3 py-3 text-sm font-medium text-[var(--accent)]"
+                >
+                  {handoff.url}
+                </a>
+                <pre
+                  data-ai-handoff-prompt
+                  className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-2xl border border-[var(--line)] bg-white p-3 text-xs leading-5"
+                >
+                  {handoff.prompt}
+                </pre>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    data-ai-copy-prompt
+                    onClick={() => {
+                      void copyText(handoff.prompt).then((ok) => {
+                        if (ok) flashCopied("ai-prompt");
+                        else setCopied("ai-copy-failed");
+                      });
+                    }}
+                    className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--accent)] px-4 py-3 text-center text-sm font-bold text-white"
+                  >
+                    {copied === "ai-prompt" ? "הועתק!" : "העתק פרומפט לסוכן AI"}
+                  </button>
+                  <button
+                    type="button"
+                    data-ai-copy-mcp
+                    onClick={() => {
+                      void copyText(MCP_ENDPOINT_URL).then((ok) => {
+                        if (ok) flashCopied("ai-mcp");
+                        else setCopied("ai-copy-failed");
+                      });
+                    }}
+                    className="flex min-h-12 w-full items-center justify-center rounded-2xl border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-3 text-center text-sm font-bold text-[var(--accent)]"
+                  >
+                    {copied === "ai-mcp" ? "הועתק!" : "העתק כתובת MCP"}
+                  </button>
+                </div>
+                <p data-ai-mcp-endpoint className="break-all text-xs text-[var(--muted)]">
+                  {MCP_ENDPOINT_URL}
+                </p>
+                {copied === "ai-copy-failed" ? (
+                  <p className="text-sm text-[var(--warn)]">ההעתקה נכשלה. סמנו את הטקסט והעתיקו ידנית.</p>
+                ) : null}
+                <details data-ai-handoff-preview className="rounded-2xl border border-[var(--line)] bg-white p-3">
+                  <summary className="cursor-pointer text-sm font-semibold">תצוגת JSON של הסל</summary>
+                  <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs leading-5">
+                    {handoffPreview || handoff.url}
+                  </pre>
+                </details>
+              </>
             ) : null}
           </section>
         ) : null}
