@@ -74,14 +74,40 @@ section {
   font-weight: 600;
 }
 
-#open-app {
+#open-app,
+.primary {
   display: inline-block;
   margin-top: 14px;
   padding: 8px 14px;
+  border: 0;
   border-radius: 999px;
   background: var(--accent);
   color: #fff;
   text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.pair-code {
+  margin: 10px 0 6px;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-align: center;
+  color: var(--accent);
+}
+
+.listen-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
   font-size: 13px;
   font-weight: 600;
 }

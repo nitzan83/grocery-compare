@@ -298,12 +298,16 @@
   }
 
   function reportProgress() {
+    const current = state.activeJob?.items?.[Math.min(state.doneCount, Math.max(0, state.total - 1))];
     sendChromeMessage({
       type: "GC_FILL_PROGRESS",
       storeId,
       status: "running",
       added: state.added,
       skipped: state.skipped.length,
+      done: state.doneCount,
+      total: state.total,
+      currentItem: current?.name || current?.barcode || null,
     });
   }
 
