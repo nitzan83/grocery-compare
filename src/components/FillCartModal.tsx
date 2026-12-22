@@ -31,8 +31,17 @@ import {
   type SafariChecklistState,
   type SafariSetupStepId,
 } from "@/lib/mobile-fill";
+import {
+  isValidRemoteFillCode,
+  loadRemoteFillCode,
+  normalizeRemoteFillCode,
+  remoteFillStatusLabel,
+  saveRemoteFillCode,
+  type RemoteFillProgress,
+  type RemoteFillStatus,
+} from "@/lib/remote-fill-code";
 
-type ModalTab = "desktop" | "ios" | "express";
+type ModalTab = "desktop" | "ios" | "express" | "remote";
 
 const STEP_COPY: Record<
   SafariSetupStepId,
@@ -109,6 +118,13 @@ export default function FillCartModal({
   const [checklist, setChecklist] = useState<SafariChecklistState>(loadSafariChecklist(null));
   const [progress, setProgress] = useState<ExpressFillProgress>({ done: {}, awaitingReturn: null });
   const [copied, setCopied] = useState<string | null>(null);
+  const [remoteCode, setRemoteCode] = useState("");
+  const [remoteEditing, setRemoteEditing] = useState(true);
+  const [remoteJobId, setRemoteJobId] = useState<string | null>(null);
+  const [remoteStatus, setRemoteStatus] = useState<RemoteFillStatus | null>(null);
+  const [remoteProgress, setRemoteProgress] = useState<RemoteFillProgress | null>(null);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [remoteSending, setRemoteSending] = useState(false);
   const storeName = STORE_FILL_NAMES[storeId];
   const storeFillUrl = useMemo(() => buildStoreFillUrl(storeId, items), [storeId, items]);
   const doneCount = expressDoneCount(items, progress);
@@ -126,6 +142,9 @@ export default function FillCartModal({
     setTab(flags.mobile ? "express" : "desktop");
     setChecklist(loadSafariChecklist(window.localStorage));
     setProgress(loadExpressProgress(window.localStorage, storeId, items));
+    const savedCode = loadRemoteFillCode(window.localStorage);
+    setRemoteCode(savedCode);
+    setRemoteEditing(!savedCode);
     refreshUserscript();
   }, [items, refreshUserscript, storeId]);
 
@@ -222,6 +241,89 @@ export default function FillCartModal({
     if (ok) flashCopied(`barcode:${barcode}`);
   };
 
+  const persistRemoteCode = (value: string) => {
+    const next = normalizeRemoteFillCode(value).slice(0, 6);
+    setRemoteCode(next);
+    if (isValidRemoteFillCode(next)) {
+      saveRemoteFillCode(next, window.localStorage);
+      setRemoteEditing(false);
+    }
+  };
+
+  const dispatchRemoteFill = async () => {
+    const code = normalizeRemoteFillCode(remoteCode);
+    if (!isValidRemoteFillCode(code)) {
+      setRemoteError("הזינו קוד חיבור בן 6 תווים מהמחשב.");
+      setRemoteEditing(true);
+      return;
+    }
+    saveRemoteFillCode(code, window.localStorage);
+    setRemoteSending(true);
+    setRemoteError(null);
+    setRemoteStatus("pending");
+    setRemoteProgress({ done: 0, total: items.length, currentItem: items[0]?.name ?? null });
+    try {
+      const res = await fetch("/api/remote-fill/dispatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, storeId, items }),
+      });
+      const data = (await res.json()) as { jobId?: string; status?: RemoteFillStatus; error?: string };
+      if (!res.ok || !data.jobId) {
+        throw new Error(
+          data.error === "pairing not found"
+            ? "הקוד לא נמצא. צרו קוד חדש בתוסף במחשב."
+            : data.error || "השליחה למחשב נכשלה",
+        );
+      }
+      setRemoteJobId(data.jobId);
+      setRemoteStatus(data.status || "pending");
+    } catch (error) {
+      setRemoteJobId(null);
+      setRemoteStatus("error");
+      setRemoteError(error instanceof Error ? error.message : "השליחה למחשב נכשלה");
+    } finally {
+      setRemoteSending(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!remoteJobId || !isValidRemoteFillCode(remoteCode)) return;
+    if (remoteStatus === "done" || remoteStatus === "error") return;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const params = new URLSearchParams({ code: remoteCode, jobId: remoteJobId });
+        const res = await fetch(`/api/remote-fill/status?${params.toString()}`, { cache: "no-store" });
+        const data = (await res.json()) as {
+          status?: RemoteFillStatus;
+          progress?: RemoteFillProgress;
+          error?: string | null;
+        };
+        if (cancelled) return;
+        if (!res.ok) {
+          setRemoteStatus("error");
+          setRemoteError(data.error || "לא ניתן לקרוא את סטטוס המילוי");
+          return;
+        }
+        if (data.status) setRemoteStatus(data.status);
+        if (data.progress) setRemoteProgress(data.progress);
+        if (data.status === "error") setRemoteError(data.error || "המילוי במחשב נכשל");
+        else setRemoteError(null);
+      } catch {
+        if (!cancelled) setRemoteError("אין חיבור לשרת כרגע. ממשיכים לנסות...");
+      }
+    };
+    void tick();
+    const timer = window.setInterval(() => {
+      void tick();
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [remoteCode, remoteJobId, remoteStatus]);
+
   const tabClass = (id: ModalTab) =>
     `min-h-11 rounded-full px-2 py-2 text-center text-xs font-semibold sm:px-3 sm:text-sm ${
       tab === id ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"
@@ -264,7 +366,7 @@ export default function FillCartModal({
         <div
           role="tablist"
           aria-label="אופן מילוי העגלה"
-          className="mt-4 grid grid-cols-3 gap-1 rounded-2xl border border-[var(--line)] bg-white p-1"
+          className="mt-4 grid grid-cols-2 gap-1 rounded-2xl border border-[var(--line)] bg-white p-1 sm:grid-cols-4"
         >
           <button
             type="button"
@@ -295,6 +397,16 @@ export default function FillCartModal({
             className={tabClass("desktop")}
           >
             דסקטופ
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "remote"}
+            data-fill-tab="remote"
+            onClick={() => setTab("remote")}
+            className={tabClass("remote")}
+          >
+            שלח למחשב (Chrome)
           </button>
         </div>
 
@@ -607,6 +719,89 @@ export default function FillCartModal({
               <li>הדליקו את &quot;מצב מפתח&quot;</li>
               <li>לחצו על &quot;טעינת פריט לא ארוז&quot; ובחרו את התיקייה שחולצה</li>
             </ol>
+          </section>
+        ) : null}
+
+        {tab === "remote" ? (
+          <section className="mt-4 space-y-3" data-fill-section="remote">
+            <h3 className="text-lg font-semibold">שלח למחשב (Chrome)</h3>
+            <p className="text-sm text-[var(--muted)]">
+              בנו את הסל בנייד, והמחשב המחובר יפתח את {storeName} וימלא את העגלה בחשבון שכבר מחובר.
+              אין כאן תשלום או שליחת הזמנה.
+            </p>
+            <ol className="list-decimal space-y-1 pr-5 text-sm">
+              <li>
+                במחשב: התקינו את התוסף ולחצו <span className="font-medium">צור קוד חיבור</span>.
+              </li>
+              <li>בנייד: הזינו את הקוד ולחצו שליחה. העגלה תתמלא ב-Chrome במחשב.</li>
+            </ol>
+            <a
+              data-extension-download
+              href={EXTENSION_DOWNLOAD_PATH}
+              download="grocery-compare-extension.zip"
+              className="inline-flex min-h-12 items-center rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold"
+            >
+              הורדת תוסף Chrome המעודכן
+            </a>
+            {remoteEditing || !isValidRemoteFillCode(remoteCode) ? (
+              <label className="block text-sm font-medium">
+                קוד חיבור מהמחשב
+                <input
+                  data-remote-fill-code
+                  value={remoteCode}
+                  onChange={(event) => persistRemoteCode(event.target.value)}
+                  inputMode="text"
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={6}
+                  placeholder="K7P9M2"
+                  className="mt-2 w-full rounded-xl border border-[var(--line)] bg-white px-3 py-3 text-center text-2xl font-bold tracking-[0.2em] outline-none ring-[var(--accent)] focus:ring-2"
+                />
+              </label>
+            ) : (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-white px-3 py-3">
+                <div>
+                  <p className="text-xs text-[var(--muted)]">קוד החיבור השמור</p>
+                  <p data-remote-fill-saved-code className="text-xl font-bold tracking-[0.18em]">
+                    {remoteCode}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-remote-fill-edit
+                  onClick={() => setRemoteEditing(true)}
+                  className="min-h-11 rounded-full border border-[var(--line)] px-3 py-2 text-sm font-semibold"
+                >
+                  שינוי קוד
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              data-remote-fill-send
+              onClick={() => void dispatchRemoteFill()}
+              disabled={remoteSending || remoteStatus === "pending" || remoteStatus === "running"}
+              className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-[var(--accent)] px-4 py-3 text-center text-base font-bold text-white disabled:opacity-70"
+            >
+              שלח עגלה ל-Chrome במחשב
+            </button>
+            {remoteStatus || remoteError ? (
+              <div
+                data-remote-fill-status={remoteStatus || "error"}
+                className={`rounded-2xl px-4 py-3 text-sm font-semibold break-words ${
+                  remoteStatus === "done"
+                    ? "bg-[var(--accent)] text-white"
+                    : remoteStatus === "error"
+                      ? "border border-[var(--warn)] bg-[#fff7ed] text-[var(--warn)]"
+                      : "bg-[var(--accent-soft)] text-[var(--accent)]"
+                }`}
+              >
+                {remoteStatus === "error" || (!remoteStatus && remoteError)
+                  ? remoteError
+                  : remoteFillStatusLabel(remoteStatus, remoteProgress, remoteError)}
+              </div>
+            ) : null}
           </section>
         ) : null}
       </div>

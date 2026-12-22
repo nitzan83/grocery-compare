@@ -21,7 +21,7 @@ describe("Chrome extension manifest", () => {
 
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.name).toBe("Grocery Compare — מילוי עגלה בקליק");
-    expect(manifest.permissions).toEqual(["storage", "tabs", "scripting"]);
+    expect(manifest.permissions).toEqual(["storage", "tabs", "scripting", "alarms"]);
     expect(manifest.host_permissions).toEqual(
       expect.arrayContaining([
         "https://grocery-compare-xi-virid.vercel.app/*",
