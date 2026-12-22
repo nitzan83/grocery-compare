@@ -316,7 +316,7 @@ export default function PharmaApp() {
             onClick={() => setPasteListOpen(true)}
             className="rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-2 text-sm font-semibold text-[var(--accent)]"
           >
-            הדבק רשימה (וואטסאפ)
+            הדבק רשימה מוואטסאפ
           </button>
           {basket.length > 0 ? (
             <button type="button" onClick={() => setBasket([])} className="rounded-full border border-[var(--line)] px-4 py-2 text-sm">
