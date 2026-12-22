@@ -1,21 +1,37 @@
 // ==UserScript==
 // @name Grocery Compare — מילוי עגלה בקליק
 // @namespace https://grocery-compare-xi-virid.vercel.app/
-// @version 0.1.0
+// @version 1.1.0
 // @description ממלא את עגלת הקניות בקרפור, רמי לוי, שופרסל, ויקטורי, חצי חינם ומחסני השוק מתוך Grocery Compare. לא מבצע תשלום או שליחת הזמנה.
 // @match https://grocery-compare-xi-virid.vercel.app/*
+// @match http://localhost:3000/*
+// @match http://127.0.0.1:3000/*
 // @match https://www.carrefour.co.il/*
+// @match https://carrefour.co.il/*
+// @match https://*.carrefour.co.il/*
 // @match https://www.rami-levy.co.il/*
+// @match https://rami-levy.co.il/*
+// @match https://*.rami-levy.co.il/*
 // @match https://www.shufersal.co.il/*
+// @match https://shufersal.co.il/*
+// @match https://*.shufersal.co.il/*
 // @match https://www.victoryonline.co.il/*
 // @match https://victoryonline.co.il/*
+// @match https://*.victoryonline.co.il/*
 // @match https://shop.hazi-hinam.co.il/*
+// @match https://www.hazi-hinam.co.il/*
+// @match https://hazi-hinam.co.il/*
+// @match https://*.hazi-hinam.co.il/*
 // @match https://www.mck.co.il/*
+// @match https://mck.co.il/*
+// @match https://*.mck.co.il/*
 // @grant none
-// @run-at document-idle
+// @run-at document-start
 // ==/UserScript==
 
 const GC_FILL_HASH_KEY = "gc_fill";
+const GC_FILL_QUERY_KEY = "gc_fill";
+const GC_PENDING_FILL_KEY = "gc_pending_fill";
 const GC_MAX_FILL_URL_LENGTH = 8192;
 const GC_ALLOWED_STORES = new Set([
   "carrefour",
@@ -25,15 +41,6 @@ const GC_ALLOWED_STORES = new Set([
   "hatzi-hinam",
   "mahsanei-hashuk",
 ]);
-const GC_STORE_HOSTS = {
-  "www.carrefour.co.il": "carrefour",
-  "www.rami-levy.co.il": "rami-levy",
-  "www.shufersal.co.il": "shufersal",
-  "www.victoryonline.co.il": "victory",
-  "victoryonline.co.il": "victory",
-  "shop.hazi-hinam.co.il": "hatzi-hinam",
-  "www.mck.co.il": "mahsanei-hashuk",
-};
 const GC_STORE_HOME_URLS = {
   carrefour: "https://www.carrefour.co.il/",
   "rami-levy": "https://www.rami-levy.co.il/he/online/market",
@@ -42,6 +49,27 @@ const GC_STORE_HOME_URLS = {
   "hatzi-hinam": "https://shop.hazi-hinam.co.il/",
   "mahsanei-hashuk": "https://www.mck.co.il/",
 };
+
+function gcStoreIdFromHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  const bare = host.replace(/^www\./, "");
+  if (bare === "carrefour.co.il" || bare.endsWith(".carrefour.co.il")) return "carrefour";
+  if (bare === "rami-levy.co.il" || bare.endsWith(".rami-levy.co.il")) return "rami-levy";
+  if (bare === "shufersal.co.il" || bare.endsWith(".shufersal.co.il")) return "shufersal";
+  if (bare === "victoryonline.co.il" || bare.endsWith(".victoryonline.co.il")) return "victory";
+  if (bare === "hazi-hinam.co.il" || bare.endsWith(".hazi-hinam.co.il")) return "hatzi-hinam";
+  if (bare === "mck.co.il" || bare.endsWith(".mck.co.il")) return "mahsanei-hashuk";
+  return null;
+}
+
+function gcIsGroceryCompareHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return (
+    host === "grocery-compare-xi-virid.vercel.app" ||
+    host === "localhost" ||
+    host === "127.0.0.1"
+  );
+}
 
 function gcSanitizeFillItems(items) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 80) return null;
@@ -119,11 +147,81 @@ function gcParseFillHash(hash) {
   return gcDecodeFillHashPayload(token);
 }
 
+function gcParseFillSearch(search) {
+  const raw = String(search || "");
+  const query = raw.startsWith("?") ? raw.slice(1) : raw;
+  if (!query) return null;
+  try {
+    const token = new URLSearchParams(query).get(GC_FILL_QUERY_KEY);
+    return token ? gcDecodeFillHashPayload(token) : null;
+  } catch {
+    return null;
+  }
+}
+
+function gcParseFillLocation(locationLike) {
+  const loc = locationLike || {};
+  return gcParseFillSearch(loc.search || "") || gcParseFillHash(loc.hash || "");
+}
+
+function gcPersistPendingFill(payload, storage) {
+  const store = storage || (typeof sessionStorage !== "undefined" ? sessionStorage : null);
+  if (!store || !payload) return;
+  try {
+    store.setItem(GC_PENDING_FILL_KEY, JSON.stringify(payload));
+  } catch {
+    /* sessionStorage may be blocked */
+  }
+}
+
+function gcReadPendingFill(storage) {
+  const store = storage || (typeof sessionStorage !== "undefined" ? sessionStorage : null);
+  if (!store) return null;
+  try {
+    const raw = store.getItem(GC_PENDING_FILL_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    if (!GC_ALLOWED_STORES.has(parsed.storeId)) return null;
+    const items = gcSanitizeFillItems(parsed.items);
+    if (!items) return null;
+    return { storeId: parsed.storeId, items };
+  } catch {
+    return null;
+  }
+}
+
+function gcCapturePendingFill(locationLike, storage) {
+  const loc =
+    locationLike ||
+    (typeof location !== "undefined" ? location : { search: "", hash: "" });
+  const fromUrl = gcParseFillLocation(loc);
+  if (fromUrl) {
+    gcPersistPendingFill(fromUrl, storage);
+    return fromUrl;
+  }
+  return gcReadPendingFill(storage);
+}
+
+function gcStripFillParamsFromUrl(href) {
+  try {
+    const url = new URL(href || (typeof location !== "undefined" ? location.href : ""));
+    url.searchParams.delete(GC_FILL_QUERY_KEY);
+    if (String(url.hash || "").startsWith(`#${GC_FILL_HASH_KEY}=`)) {
+      url.hash = "";
+    }
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 function gcBuildStoreFillUrl(storeId, items) {
   const home = GC_STORE_HOME_URLS[storeId];
   if (!home) return null;
   const cleaned = gcSanitizeFillItems(items);
   if (!cleaned) return null;
+  const join = home.includes("?") ? "&" : "?";
   const attempts = [
     { storeId, items: cleaned },
     {
@@ -138,28 +236,41 @@ function gcBuildStoreFillUrl(storeId, items) {
   for (const payload of attempts) {
     const encoded = gcEncodeFillHashPayload(payload);
     if (!encoded) continue;
-    const url = `${home}#${GC_FILL_HASH_KEY}=${encoded}`;
-    if (url.length <= GC_MAX_FILL_URL_LENGTH) return url;
+    const candidates = [
+      `${home}${join}${GC_FILL_QUERY_KEY}=${encoded}#${GC_FILL_HASH_KEY}=${encoded}`,
+      `${home}${join}${GC_FILL_QUERY_KEY}=${encoded}`,
+      `${home}#${GC_FILL_HASH_KEY}=${encoded}`,
+    ];
+    for (const url of candidates) {
+      if (url.length <= GC_MAX_FILL_URL_LENGTH) return url;
+    }
   }
   return null;
 }
 
 (() => {
-  const VERSION = "0.1.0";
-  if (location.hostname !== "grocery-compare-xi-virid.vercel.app") return;
+  const VERSION = "1.1.0";
+  if (!gcIsGroceryCompareHost(location.hostname)) return;
 
   function markReady() {
     const root = document.documentElement;
-    if (!root) return;
+    if (!root) {
+      document.addEventListener("readystatechange", markReady, { once: true });
+      return;
+    }
+    root.dataset.gcUserscript = VERSION;
     root.dataset.gcUserscriptVersion = VERSION;
+    const detail = { version: VERSION };
+    try {
+      window.dispatchEvent(new CustomEvent("gc-userscript-ready", { detail }));
+      document.dispatchEvent(new CustomEvent("gc-userscript-ready", { detail }));
+    } catch {
+      /* CustomEvent may be unavailable in very old engines */
+    }
     window.postMessage({ type: "GC_USERSCRIPT_READY", version: VERSION }, window.location.origin);
   }
 
-  if (document.documentElement) {
-    markReady();
-  } else {
-    document.addEventListener("DOMContentLoaded", markReady, { once: true });
-  }
+  markReady();
 
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
@@ -225,15 +336,17 @@ function gcBuildStoreFillUrl(storeId, items) {
     }
   }
 
-  const STORE_HOSTS = {
-    "www.carrefour.co.il": "carrefour",
-    "www.rami-levy.co.il": "rami-levy",
-    "www.shufersal.co.il": "shufersal",
-    "www.victoryonline.co.il": "victory",
-    "victoryonline.co.il": "victory",
-    "shop.hazi-hinam.co.il": "hatzi-hinam",
-    "www.mck.co.il": "mahsanei-hashuk",
-  };
+  function storeIdFromHost(hostname) {
+    const host = String(hostname || "").toLowerCase();
+    const bare = host.replace(/^www\./, "");
+    if (bare === "carrefour.co.il" || bare.endsWith(".carrefour.co.il")) return "carrefour";
+    if (bare === "rami-levy.co.il" || bare.endsWith(".rami-levy.co.il")) return "rami-levy";
+    if (bare === "shufersal.co.il" || bare.endsWith(".shufersal.co.il")) return "shufersal";
+    if (bare === "victoryonline.co.il" || bare.endsWith(".victoryonline.co.il")) return "victory";
+    if (bare === "hazi-hinam.co.il" || bare.endsWith(".hazi-hinam.co.il")) return "hatzi-hinam";
+    if (bare === "mck.co.il" || bare.endsWith(".mck.co.il")) return "mahsanei-hashuk";
+    return null;
+  }
 
   const CART_URLS = {
     carrefour: "https://www.carrefour.co.il/",
@@ -244,7 +357,7 @@ function gcBuildStoreFillUrl(storeId, items) {
     "mahsanei-hashuk": "https://www.mck.co.il/",
   };
 
-  const storeId = STORE_HOSTS[location.hostname];
+  const storeId = storeIdFromHost(location.hostname);
   if (!storeId) return;
 
   const SESSION_KEY = "gc_fill_session";
@@ -259,6 +372,7 @@ function gcBuildStoreFillUrl(storeId, items) {
     skipped: [],
     total: 0,
     doneCount: 0,
+    currentName: "",
     resume: null,
   };
 
@@ -332,14 +446,16 @@ function gcBuildStoreFillUrl(storeId, items) {
   }
 
   function hudRoot() {
+    if (!document.documentElement) return null;
     let host = document.getElementById("gc-fill-hud-host");
     if (host?.shadowRoot) return host.shadowRoot;
     host = document.createElement("div");
     host.id = "gc-fill-hud-host";
     host.style.all = "initial";
     host.style.position = "fixed";
-    host.style.left = "16px";
-    host.style.bottom = "16px";
+    host.style.left = "12px";
+    host.style.right = "12px";
+    host.style.bottom = "max(12px, env(safe-area-inset-bottom, 0px))";
     host.style.zIndex = "2147483646";
     document.documentElement.appendChild(host);
     const shadow = host.attachShadow({ mode: "open" });
@@ -348,55 +464,65 @@ function gcBuildStoreFillUrl(storeId, items) {
         :host { all: initial; }
         .hud {
           direction: rtl;
-          width: min(320px, calc(100vw - 32px));
-          background: #fffdf8;
-          color: #1c1917;
-          border: 1px solid #e7e0d4;
-          border-radius: 16px;
-          box-shadow: 0 10px 30px rgba(28, 25, 23, 0.16);
+          width: 100%;
+          max-width: 560px;
+          margin: 0 auto;
+          background: #0f6b4c;
+          color: #fff;
+          border-radius: 20px;
+          box-shadow: 0 12px 32px rgba(15, 107, 76, 0.28);
           font-family: "Segoe UI", "Heebo", Arial, sans-serif;
-          padding: 12px 14px;
+          padding: 14px 16px 16px;
         }
-        h2 { margin: 0 0 6px; font-size: 15px; }
-        p { margin: 0 0 6px; font-size: 13px; line-height: 1.4; }
-        .muted { color: #57534e; }
-        .warn { color: #9a3412; }
-        ul { margin: 6px 0 0; padding: 0 16px 0 0; max-height: 120px; overflow: auto; font-size: 12px; }
-        .row { display: flex; gap: 8px; margin-top: 10px; }
+        h2 { margin: 0 0 6px; font-size: 16px; }
+        p { margin: 0 0 6px; font-size: 15px; line-height: 1.4; }
+        .muted { color: #e5f4ed; }
+        .warn { color: #ffedd5; }
+        ul { margin: 6px 0 0; padding: 0 16px 0 0; max-height: 96px; overflow: auto; font-size: 12px; }
+        .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
         button {
           border: 0;
           border-radius: 999px;
-          padding: 7px 12px;
+          min-height: 44px;
+          padding: 10px 16px;
           font: inherit;
-          font-size: 13px;
+          font-size: 15px;
+          font-weight: 700;
           cursor: pointer;
         }
-        .primary { background: #0f6b4c; color: #fff; }
+        .primary { background: #fff; color: #0f6b4c; }
         .ghost { background: #e5f4ed; color: #0f6b4c; }
-        .danger { background: #fff; color: #9a3412; border: 1px solid #e7e0d4; }
+        .danger { background: #fff; color: #9a3412; }
       </style>
       <div class="hud" dir="rtl" lang="he">
         <h2>מילוי עגלה</h2>
-        <p id="progress" class="muted">מתחיל...</p>
-        <p id="counts"></p>
+        <p id="progress">ממלא עגלה...</p>
+        <p id="counts" class="muted"></p>
         <p id="pause" class="warn" hidden></p>
         <ul id="skipped"></ul>
         <div class="row">
-          <button type="button" class="danger" id="cancel">ביטול</button>
-          <button type="button" class="ghost" id="continue" hidden>המשך מילוי</button>
+          <button type="button" class="ghost" id="pause-btn">השהיה</button>
+          <button type="button" class="danger" id="cancel">עצירה</button>
+          <button type="button" class="primary" id="continue" hidden>המשך מילוי</button>
           <button type="button" class="primary" id="cart" hidden>עבור לעגלה</button>
           <button type="button" class="ghost" id="close" hidden>סגירה</button>
         </div>
       </div>
     `;
+    shadow.getElementById("pause-btn").addEventListener("click", () => {
+      state.paused = true;
+      showPause("המילוי מושהה. לחצו המשך כשתהיו מוכנים.");
+    });
     shadow.getElementById("cancel").addEventListener("click", () => {
       state.cancelled = true;
+      state.paused = false;
       if (state.resume) state.resume();
     });
     shadow.getElementById("continue").addEventListener("click", () => {
       state.paused = false;
       shadow.getElementById("continue").hidden = true;
       shadow.getElementById("pause").hidden = true;
+      shadow.getElementById("pause-btn").hidden = false;
       if (state.resume) state.resume();
     });
     shadow.getElementById("cart").addEventListener("click", () => {
@@ -408,10 +534,30 @@ function gcBuildStoreFillUrl(storeId, items) {
     return shadow;
   }
 
+  function bannerProgressText() {
+    const total = Math.max(state.total, 0);
+    const current = total
+      ? Math.min(state.doneCount + (state.doneCount < total ? 1 : 0), total)
+      : 0;
+    const name = state.currentName ? ` · ${state.currentName}` : "";
+    if (!total) return "ממלא עגלה...";
+    return `ממלא עגלה: ${current}/${total}${name}`;
+  }
+
   function renderHud(message) {
     const shadow = hudRoot();
-    shadow.getElementById("progress").textContent =
-      message || `${state.doneCount}/${state.total}`;
+    if (!shadow) return;
+    if (typeof message === "string" && message.startsWith("מחפש ")) {
+      state.currentName = message.slice(5).replace(/\.\.\.$/, "");
+    }
+    const useBanner =
+      !message ||
+      message === "מתחיל..." ||
+      message.startsWith("מחפש ") ||
+      message.startsWith("ממלא עגלה") ||
+      message.startsWith("מתחיל") ||
+      message.startsWith("ממשיך");
+    shadow.getElementById("progress").textContent = useBanner ? bannerProgressText() : message;
     shadow.getElementById("counts").textContent =
       `נוספו ${state.added} · דולגו ${state.skipped.length}`;
     const list = shadow.getElementById("skipped");
@@ -425,20 +571,32 @@ function gcBuildStoreFillUrl(storeId, items) {
 
   function showPause(text) {
     const shadow = hudRoot();
+    if (!shadow) return;
     const pause = shadow.getElementById("pause");
     pause.hidden = false;
     pause.textContent = text;
     shadow.getElementById("continue").hidden = false;
+    shadow.getElementById("pause-btn").hidden = true;
     renderHud("ממתין לפעולה שלכם");
   }
 
   function showDone() {
     const shadow = hudRoot();
+    if (!shadow) return;
     shadow.getElementById("cancel").hidden = true;
+    shadow.getElementById("pause-btn").hidden = true;
     shadow.getElementById("continue").hidden = true;
     shadow.getElementById("cart").hidden = false;
     shadow.getElementById("close").hidden = false;
     renderHud(state.cancelled ? "המילוי בוטל" : "המילוי הסתיים");
+  }
+
+  function announcePending(job) {
+    if (!job || !Array.isArray(job.items) || job.items.length === 0) return;
+    state.total = job.items.length;
+    state.doneCount = 0;
+    state.currentName = job.items[0]?.name || job.items[0]?.barcode || "";
+    renderHud();
   }
 
   function waitIfPaused() {
@@ -1144,6 +1302,7 @@ function gcBuildStoreFillUrl(storeId, items) {
     state.total = job.items.length;
     state.doneCount = resume?.doneCount || 0;
     persistSession();
+    state.currentName = remainingName(job.items, state.doneCount);
     renderHud(state.doneCount ? "ממשיך למלא את העגלה" : "מתחיל למלא את העגלה");
 
     const remaining = job.items.slice(state.doneCount);
@@ -1176,7 +1335,12 @@ function gcBuildStoreFillUrl(storeId, items) {
     }
   }
 
-  window.__gcFiller = { runJob, storeId };
+  function remainingName(items, doneCount) {
+    const item = items[doneCount] || items[0];
+    return item?.name || item?.barcode || "";
+  }
+
+  window.__gcFiller = { runJob, storeId, announcePending };
 
   if (hasChromeRuntime() && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -1198,27 +1362,80 @@ function gcBuildStoreFillUrl(storeId, items) {
 })();
 
 (() => {
-  const storeId = GC_STORE_HOSTS[location.hostname];
+  const storeId = gcStoreIdFromHost(location.hostname);
   if (!storeId) return;
-  const parsed = gcParseFillHash(location.hash);
-  if (!parsed) return;
-  try {
-    history.replaceState(null, "", `${location.pathname}${location.search}`);
-  } catch {
-    /* hash cleanup is best-effort */
-  }
-  if (parsed.storeId !== storeId) return;
-  const items = gcSanitizeFillItems(parsed.items);
+
+  const pending = gcCapturePendingFill(location, typeof sessionStorage !== "undefined" ? sessionStorage : null);
+  if (!pending || pending.storeId !== storeId) return;
+
+  const items = gcSanitizeFillItems(pending.items);
   if (!items) return;
   const job = { storeId, items, timestamp: Date.now() };
-  const start = () => {
+
+  try {
+    const cleaned = gcStripFillParamsFromUrl(location.href);
+    if (cleaned) history.replaceState(null, "", cleaned);
+  } catch {
+    /* URL cleanup is best-effort */
+  }
+
+  function announce() {
+    if (window.__gcFiller && typeof window.__gcFiller.announcePending === "function") {
+      window.__gcFiller.announcePending(job);
+    }
+  }
+
+  let started = false;
+  function startFill() {
+    if (started) return;
+    started = true;
+    announce();
     if (window.__gcFiller && typeof window.__gcFiller.runJob === "function") {
       window.__gcFiller.runJob(job);
     }
-  };
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start, { once: true });
-  } else {
-    start();
   }
+
+  function spaRootReady() {
+    if (!document.body) return false;
+    return Boolean(
+      document.querySelector(
+        "input, sp-product, article[data-component='product-card'], app-product-cube-new, #__next, #root, main",
+      ) || document.body.children.length > 0,
+    );
+  }
+
+  function whenDomReady(callback) {
+    if (document.readyState !== "loading") {
+      callback();
+      return;
+    }
+    document.addEventListener("DOMContentLoaded", callback, { once: true });
+  }
+
+  function waitForSpaThenStart() {
+    announce();
+    if (spaRootReady()) {
+      startFill();
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (spaRootReady() || Date.now() - started > 8000) {
+        clearInterval(timer);
+        startFill();
+      }
+    }, 150);
+    if (typeof MutationObserver === "function" && document.documentElement) {
+      const observer = new MutationObserver(() => {
+        if (!spaRootReady()) return;
+        observer.disconnect();
+        clearInterval(timer);
+        startFill();
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+  }
+
+  announce();
+  whenDomReady(waitForSpaThenStart);
 })();

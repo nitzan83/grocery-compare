@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   EXTENSION_DOWNLOAD_PATH,
   STORE_FILL_NAMES,
@@ -11,14 +11,85 @@ import {
   type FillableStoreId,
   type FillCartItem,
 } from "@/lib/fill-cart";
+import {
+  completeExpressReturn,
+  expressDoneCount,
+  expressNextButtonLabel,
+  expressProgressLabel,
+  isIosChrome,
+  isIosDevice,
+  loadExpressProgress,
+  loadSafariChecklist,
+  markExpressAwaitingReturn,
+  markExpressItemDone,
+  nextExpressItem,
+  readUserscriptVersion,
+  safariChecklistProgress,
+  saveExpressProgress,
+  setSafariChecklistStep,
+  type ExpressFillProgress,
+  type SafariChecklistState,
+  type SafariSetupStepId,
+} from "@/lib/mobile-fill";
 
-type ModalTab = "desktop" | "ios" | "manual";
+type ModalTab = "desktop" | "ios" | "express";
 
-function defaultTab(): ModalTab {
-  if (typeof navigator !== "undefined" && /iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-    return "ios";
+const STEP_COPY: Record<
+  SafariSetupStepId,
+  { title: string; body: string }
+> = {
+  directory: {
+    title: "באפליקציית Userscripts",
+    body: "פתחו את האפליקציה ולחצו Set Userscripts Directory (לבחור תיקייה ב-iCloud/iPhone — בלי זה הסקריפט לא נשמר!).",
+  },
+  "safari-extension": {
+    title: "בהגדרות iPhone",
+    body: "הגדרות ← Safari ← הרחבות ← Userscripts ← הפעילו וגם בחרו הרשה בכל האתרים (Allow on All Websites).",
+  },
+  "install-script": {
+    title: "התקנת הסקריפט (2 דרכים קלות)",
+    body: "אפשר להתקין ישר מ-Safari, או להדביק את הקוד באפליקציית Userscripts אם Safari מציג רק את הקוד.",
+  },
+};
+
+function detectUserscriptVersion(): string | null {
+  if (typeof document === "undefined") return null;
+  return readUserscriptVersion(document.documentElement.dataset);
+}
+
+function browserFlags() {
+  if (typeof navigator === "undefined") {
+    return { ios: false, crios: false, mobile: false };
   }
-  return "desktop";
+  const ios = isIosDevice(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
+  const mobile = ios || /Android|Mobile/i.test(navigator.userAgent);
+  return {
+    ios,
+    crios: isIosChrome(navigator.userAgent),
+    mobile,
+  };
+}
+
+async function copyText(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    try {
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
 }
 
 export default function FillCartModal({
@@ -30,23 +101,131 @@ export default function FillCartModal({
   items: FillCartItem[];
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<ModalTab>(defaultTab);
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [tab, setTab] = useState<ModalTab>(() => (browserFlags().mobile ? "express" : "desktop"));
+  const [ios, setIos] = useState(false);
+  const [crios, setCrios] = useState(false);
+  const [userscriptVersion, setUserscriptVersion] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [checklist, setChecklist] = useState<SafariChecklistState>(loadSafariChecklist(null));
+  const [progress, setProgress] = useState<ExpressFillProgress>({ done: {}, awaitingReturn: null });
+  const [copied, setCopied] = useState<string | null>(null);
   const storeName = STORE_FILL_NAMES[storeId];
   const storeFillUrl = useMemo(() => buildStoreFillUrl(storeId, items), [storeId, items]);
+  const doneCount = expressDoneCount(items, progress);
+  const nextItem = nextExpressItem(items, progress);
+  const checklistProgress = safariChecklistProgress(checklist);
+
+  const refreshUserscript = useCallback(() => {
+    setUserscriptVersion(detectUserscriptVersion());
+  }, []);
+
+  useEffect(() => {
+    const flags = browserFlags();
+    setIos(flags.ios);
+    setCrios(flags.crios);
+    setTab(flags.mobile ? "express" : "desktop");
+    setChecklist(loadSafariChecklist(window.localStorage));
+    setProgress(loadExpressProgress(window.localStorage, storeId, items));
+    refreshUserscript();
+  }, [items, refreshUserscript, storeId]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
+    const onReady = () => refreshUserscript();
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    window.addEventListener("gc-userscript-ready", onReady);
+    document.addEventListener("gc-userscript-ready", onReady);
+    const timer = window.setTimeout(refreshUserscript, 250);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("gc-userscript-ready", onReady);
+      document.removeEventListener("gc-userscript-ready", onReady);
+      window.clearTimeout(timer);
+    };
+  }, [onClose, refreshUserscript]);
 
-  const remaining = useMemo(
-    () => items.filter((item) => !checked[item.barcode]).length,
-    [checked, items],
-  );
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState && document.visibilityState !== "visible") return;
+      setProgress((current) => {
+        if (!current.awaitingReturn) return current;
+        const next = completeExpressReturn(current);
+        try {
+          saveExpressProgress(window.localStorage, storeId, items, next);
+        } catch {
+          /* ignore */
+        }
+        return next;
+      });
+    };
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("pageshow", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("pageshow", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
+  }, [items, storeId]);
+
+  const flashCopied = (key: string) => {
+    setCopied(key);
+    window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1800);
+  };
+
+  const updateProgress = (next: ExpressFillProgress) => {
+    setProgress(next);
+    try {
+      saveExpressProgress(window.localStorage, storeId, items, next);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const toggleChecklist = (stepId: SafariSetupStepId) => {
+    try {
+      setChecklist(setSafariChecklistStep(window.localStorage, stepId, !checklist[stepId]));
+    } catch {
+      setChecklist((current) => ({ ...current, [stepId]: !current[stepId] }));
+    }
+  };
+
+  const recheckUserscript = () => {
+    const version = detectUserscriptVersion();
+    if (version) {
+      setUserscriptVersion(version);
+      return;
+    }
+    window.location.reload();
+  };
+
+  const copySafariLink = async () => {
+    const ok = await copyText(window.location.href);
+    if (ok) flashCopied("safari-link");
+  };
+
+  const copyUserscript = async () => {
+    try {
+      const response = await fetch(USERSCRIPT_DOWNLOAD_PATH);
+      const source = await response.text();
+      const ok = await copyText(source);
+      if (ok) flashCopied("script");
+    } catch {
+      setCopied(null);
+    }
+  };
+
+  const copyBarcode = async (barcode: string) => {
+    const ok = await copyText(barcode);
+    if (ok) flashCopied(`barcode:${barcode}`);
+  };
+
+  const tabClass = (id: ModalTab) =>
+    `min-h-11 rounded-full px-2 py-2 text-center text-xs font-semibold sm:px-3 sm:text-sm ${
+      tab === id ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"
+    }`;
 
   return (
     <div
@@ -60,11 +239,11 @@ export default function FillCartModal({
         data-fill-cart-modal={storeId}
         dir="rtl"
         lang="he"
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-lg"
+        className="max-h-[92vh] w-full max-w-lg overflow-x-hidden overflow-y-auto rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 shadow-lg"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <p className="text-sm text-[var(--muted)]">מילוי עגלה</p>
             <h2 id="fill-cart-title" className="text-xl font-bold">
               מלא עגלה ב{storeName}
@@ -76,7 +255,7 @@ export default function FillCartModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full border border-[var(--line)] px-3 py-1 text-sm"
+            className="min-h-11 shrink-0 rounded-full border border-[var(--line)] px-3 py-2 text-sm"
           >
             סגירה
           </button>
@@ -90,14 +269,12 @@ export default function FillCartModal({
           <button
             type="button"
             role="tab"
-            aria-selected={tab === "desktop"}
-            data-fill-tab="desktop"
-            onClick={() => setTab("desktop")}
-            className={`rounded-full px-2 py-1.5 text-center text-xs font-medium sm:px-3 sm:text-sm ${
-              tab === "desktop" ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"
-            }`}
+            aria-selected={tab === "express"}
+            data-fill-tab="express"
+            onClick={() => setTab("express")}
+            className={tabClass("express")}
           >
-            דסקטופ (Chrome)
+            מילוי מהיר
           </button>
           <button
             type="button"
@@ -105,25 +282,308 @@ export default function FillCartModal({
             aria-selected={tab === "ios"}
             data-fill-tab="ios"
             onClick={() => setTab("ios")}
-            className={`rounded-full px-2 py-1.5 text-center text-xs font-medium sm:px-3 sm:text-sm ${
-              tab === "ios" ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"
-            }`}
+            className={tabClass("ios")}
           >
-            אייפון (Safari)
+            Safari
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={tab === "manual"}
-            data-fill-tab="manual"
-            onClick={() => setTab("manual")}
-            className={`rounded-full px-2 py-1.5 text-center text-xs font-medium sm:px-3 sm:text-sm ${
-              tab === "manual" ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"
-            }`}
+            aria-selected={tab === "desktop"}
+            data-fill-tab="desktop"
+            onClick={() => setTab("desktop")}
+            className={tabClass("desktop")}
           >
-            פתיחה ידנית מהירה
+            דסקטופ
           </button>
         </div>
+
+        {tab === "express" ? (
+          <section className="mt-4 space-y-3" data-fill-section="express">
+            <h3 className="text-lg font-semibold">מילוי מהיר בנייד (בלי התקנות)</h3>
+            <p className="text-sm text-[var(--muted)]">
+              עובד ב-Chrome וב-Safari באייפון, בלי אפליקציות ובלי שינוי הגדרות. פותחים מוצר, מוסיפים
+              לעגלה, וחוזרים לכאן.
+            </p>
+            <div data-express-progress className="rounded-2xl border border-[var(--line)] bg-white p-3">
+              <div className="mb-2 flex items-center justify-between gap-2 text-sm font-semibold">
+                <span>{expressProgressLabel(doneCount, items.length)}</span>
+                <span className="text-[var(--muted)]">
+                  {doneCount}/{items.length}
+                </span>
+              </div>
+              <div className="h-3 overflow-hidden rounded-full bg-[var(--accent-soft)]">
+                <div
+                  className="h-full rounded-full bg-[var(--accent)] transition-[width]"
+                  style={{ width: `${items.length ? (doneCount / items.length) * 100 : 0}%` }}
+                />
+              </div>
+            </div>
+            {nextItem ? (
+              <a
+                data-express-next
+                href={storeSearchUrl(storeId, nextItem.barcode)}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => updateProgress(markExpressAwaitingReturn(progress, nextItem.barcode))}
+                className="flex min-h-14 items-center justify-center rounded-2xl bg-[var(--accent)] px-4 py-3 text-center text-base font-bold text-white"
+              >
+                {expressNextButtonLabel(nextItem)}
+              </a>
+            ) : (
+              <p
+                data-express-complete
+                className="rounded-2xl bg-[var(--accent-soft)] px-4 py-3 text-center text-sm font-semibold text-[var(--accent)]"
+              >
+                כל המוצרים סומנו. אפשר לעבור לעגלה ב{storeName} ולבדוק.
+              </p>
+            )}
+            <ul className="space-y-2">
+              {items.map((item) => {
+                const done = Boolean(progress.done[item.barcode]);
+                return (
+                  <li
+                    key={item.barcode}
+                    data-fill-item={item.barcode}
+                    className="flex items-start gap-3 rounded-xl border border-[var(--line)] bg-white px-3 py-3"
+                  >
+                    <button
+                      type="button"
+                      data-express-check={item.barcode}
+                      aria-pressed={done}
+                      aria-label={done ? `בטל סימון ${item.name}` : `סמן ${item.name} כנוסף`}
+                      onClick={() => updateProgress(markExpressItemDone(progress, item.barcode, !done))}
+                      className={`mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border text-lg font-bold ${
+                        done
+                          ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                          : "border-[var(--line)] bg-white text-[var(--muted)]"
+                      }`}
+                    >
+                      {done ? "✓" : ""}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-medium break-words">{item.name}</p>
+                        <span
+                          data-express-qty={item.barcode}
+                          className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--accent)]"
+                        >
+                          × {item.qty}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--muted)]">ברקוד {item.barcode}</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          data-copy-barcode={item.barcode}
+                          onClick={() => void copyBarcode(item.barcode)}
+                          className="min-h-11 rounded-full border border-[var(--line)] px-3 py-2 text-sm font-semibold"
+                        >
+                          {copied === `barcode:${item.barcode}` ? "הברקוד הועתק" : "העתק ברקוד"}
+                        </button>
+                        <a
+                          data-store-search-link={item.barcode}
+                          href={storeSearchUrl(storeId, item.barcode)}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={() =>
+                            updateProgress(markExpressAwaitingReturn(progress, item.barcode))
+                          }
+                          className="inline-flex min-h-11 items-center rounded-full px-3 py-2 text-sm font-semibold text-[var(--accent)]"
+                        >
+                          חיפוש ב{storeName}
+                        </a>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
+
+        {tab === "ios" ? (
+          <section className="mt-4 space-y-3" data-fill-section="ios">
+            <h3 className="text-lg font-semibold">מילוי אוטומטי (Safari)</h3>
+            {crios ? (
+              <div
+                data-chrome-ios-callout
+                className="rounded-2xl border border-[var(--warn)] bg-[#fff7ed] p-3 text-sm"
+              >
+                <p>
+                  פתחת את האתר ב-Chrome. למילוי אוטומטי צריך לפתוח את הקישור ב-Safari (או להשתמש
+                  במילוי המהיר בלי התקנות).
+                </p>
+                <button
+                  type="button"
+                  data-copy-safari-link
+                  onClick={() => void copySafariLink()}
+                  className="mt-3 flex min-h-12 w-full items-center justify-center rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-white"
+                >
+                  {copied === "safari-link" ? "הקישור הועתק" : "העתק קישור ל-Safari"}
+                </button>
+              </div>
+            ) : null}
+
+            {userscriptVersion ? (
+              <div
+                data-userscript-status="ready"
+                className="rounded-2xl bg-[var(--accent)] px-4 py-3 text-sm font-bold text-white"
+              >
+                ✅ הסקריפט מותקן ופעיל — מוכן למילוי אוטומטי!
+              </div>
+            ) : (
+              <div
+                data-userscript-status="missing"
+                className="rounded-2xl border border-[var(--line)] bg-white px-4 py-3 text-sm font-semibold"
+              >
+                הסקריפט עדיין לא זוהה ב-Safari
+              </div>
+            )}
+
+            {userscriptVersion && storeFillUrl ? (
+              <a
+                data-userscript-fill-link={storeId}
+                href={storeFillUrl}
+                className="flex min-h-14 items-center justify-center rounded-2xl bg-[var(--accent)] px-4 py-3 text-center text-base font-bold text-white"
+              >
+                התחל מילוי אוטומטי ב{storeName}
+              </a>
+            ) : null}
+
+            {userscriptVersion ? (
+              <button
+                type="button"
+                data-safari-help-toggle
+                onClick={() => setHelpOpen((open) => !open)}
+                className="text-sm font-semibold text-[var(--accent)]"
+              >
+                {helpOpen ? "הסתר עזרה" : "צריך עזרה?"}
+              </button>
+            ) : null}
+
+            {!userscriptVersion || helpOpen ? (
+              <div className="space-y-3" data-safari-setup>
+                <p className="text-sm text-[var(--muted)]">
+                  שלושה צעדים קצרים. סמנו כל שלב אחרי שביצעתם אותו — הסימון נשמר במכשיר.
+                  {checklistProgress.done}/{checklistProgress.total} הושלמו.
+                </p>
+                <ol className="space-y-3">
+                  {(Object.keys(STEP_COPY) as SafariSetupStepId[]).map((stepId, index) => {
+                    const done = checklist[stepId];
+                    const copy = STEP_COPY[stepId];
+                    return (
+                      <li
+                        key={stepId}
+                        data-safari-step={stepId}
+                        className={`rounded-2xl border p-3 ${
+                          done
+                            ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                            : "border-[var(--line)] bg-white"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          data-safari-step-toggle={stepId}
+                          aria-pressed={done}
+                          onClick={() => toggleChecklist(stepId)}
+                          className="flex w-full items-start gap-3 text-right"
+                        >
+                          <span
+                            className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
+                              done
+                                ? "bg-[var(--accent)] text-white"
+                                : "border border-[var(--line)] bg-white"
+                            }`}
+                          >
+                            {done ? "✓" : index + 1}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block font-semibold">
+                              {index + 1}. {copy.title}
+                            </span>
+                            <span className="mt-1 block text-sm text-[var(--muted)]">{copy.body}</span>
+                          </span>
+                        </button>
+                        {stepId === "directory" ? (
+                          <a
+                            href={USERSCRIPTS_APP_STORE_URL}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-3 inline-flex min-h-11 items-center rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold"
+                          >
+                            Userscripts ב-App Store
+                          </a>
+                        ) : null}
+                        {stepId === "install-script" ? (
+                          <div className="mt-3 space-y-2 text-sm">
+                            <p>
+                              <span className="font-semibold">דרך א׳ (ישר מ-Safari):</span> לחצו{" "}
+                              <span className="font-semibold">פתח קובץ סקריפט</span> ← בסרגל הכתובת של
+                              Safari לחצו על אייקון ההרחבות (`AA` או הפאזל) ← Userscripts ← Install ←
+                              חזרו לכאן ורעננו.
+                            </p>
+                            <p>
+                              <span className="font-semibold">דרך ב׳ (הכי אמין אם Safari מראה קוד):</span>{" "}
+                              לחצו <span className="font-semibold">העתק קוד סקריפט</span> ← פתחו את
+                              אפליקציית Userscripts ← + ← הדביקו ושמרו ← חזרו לכאן ורעננו.
+                            </p>
+                            <div className="flex flex-col gap-2">
+                              <a
+                                data-userscript-download
+                                href={USERSCRIPT_DOWNLOAD_PATH}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex min-h-12 items-center justify-center rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-bold text-white"
+                              >
+                                פתח קובץ סקריפט
+                              </a>
+                              <button
+                                type="button"
+                                data-copy-userscript
+                                onClick={() => void copyUserscript()}
+                                className="inline-flex min-h-12 items-center justify-center rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-2 text-sm font-bold text-[var(--accent)]"
+                              >
+                                {copied === "script" ? "קוד הסקריפט הועתק" : "העתק קוד סקריפט"}
+                              </button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ol>
+                <button
+                  type="button"
+                  data-recheck-userscript
+                  onClick={recheckUserscript}
+                  className="flex min-h-12 w-full items-center justify-center rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-bold"
+                >
+                  בדוק שוב אם פעיל
+                </button>
+                {!userscriptVersion && storeFillUrl ? (
+                  <a
+                    data-userscript-fill-link={storeId}
+                    href={storeFillUrl}
+                    className="flex min-h-12 items-center justify-center rounded-full border border-[var(--accent)] px-4 py-2 text-center text-sm font-semibold text-[var(--accent)]"
+                  >
+                    פתח ב{storeName} עם הסל (אם Userscripts כבר מותקן)
+                  </a>
+                ) : null}
+                {!storeFillUrl ? (
+                  <p className="text-sm text-[var(--warn)]">
+                    רשימת המוצרים ארוכה מדי לקישור ישיר. השתמשו במילוי המהיר, או פצלו את הסל.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {ios ? null : (
+              <p className="text-xs text-[var(--muted)]">
+                המילוי האוטומטי ב-Userscripts מיועד ל-Safari באייפון. במחשב עדיף לשונית דסקטופ.
+              </p>
+            )}
+          </section>
+        ) : null}
 
         {tab === "desktop" ? (
           <section className="mt-4 space-y-3" data-fill-section="desktop">
@@ -136,7 +596,7 @@ export default function FillCartModal({
               data-extension-download
               href={EXTENSION_DOWNLOAD_PATH}
               download="grocery-compare-extension.zip"
-              className="inline-flex rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white"
+              className="inline-flex min-h-12 items-center rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white"
             >
               הורדת התוסף
             </a>
@@ -147,112 +607,6 @@ export default function FillCartModal({
               <li>הדליקו את &quot;מצב מפתח&quot;</li>
               <li>לחצו על &quot;טעינת פריט לא ארוז&quot; ובחרו את התיקייה שחולצה</li>
             </ol>
-          </section>
-        ) : null}
-
-        {tab === "ios" ? (
-          <section className="mt-4 space-y-3" data-fill-section="ios">
-            <h3 className="font-semibold">אייפון (Safari)</h3>
-            <p className="text-sm text-[var(--muted)]">
-              בלי Mac, בלי Xcode ובלי חשבון מפתח של Apple. אחרי ההתקנה העגלה ב{storeName} מתמלאת
-              בקליק, בלי תשלום או הזמנה.
-            </p>
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              <a
-                data-userscript-download
-                href={USERSCRIPT_DOWNLOAD_PATH}
-                className="inline-flex items-center justify-center rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white"
-              >
-                פתיחת grocery-compare.user.js
-              </a>
-              <a
-                href={USERSCRIPTS_APP_STORE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center justify-center rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold"
-              >
-                Userscripts ב-App Store
-              </a>
-            </div>
-            <ol className="list-decimal space-y-2 pr-5 text-sm">
-              <li>
-                הורידו את האפליקציה החינמית <span className="font-medium">Userscripts</span> מה-App
-                Store והפעילו אותה בהגדרות Safari → הרחבות.
-              </li>
-              <li>
-                הורידו את הקובץ <span className="font-medium">grocery-compare.user.js</span> ושמרו
-                בתיקיית ה-Userscripts (ב-iCloud / Files).
-              </li>
-              <li>
-                פתחו את Grocery Compare בספארי ולחצו שוב{" "}
-                <span className="font-medium">&quot;מלא עגלה&quot;</span> — העגלה תתמלא אוטומטית (בלי
-                תשלום או הזמנה).
-              </li>
-            </ol>
-            {storeFillUrl ? (
-              <a
-                data-userscript-fill-link={storeId}
-                href={storeFillUrl}
-                className="inline-flex items-center justify-center rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-2 text-center text-sm font-semibold text-[var(--accent)]"
-              >
-                פתח ב{storeName} עם הסל (אם Userscripts כבר מותקן)
-              </a>
-            ) : (
-              <p className="text-sm text-[var(--warn)]">
-                רשימת המוצרים ארוכה מדי לקישור ישיר. התקינו את Userscripts ולחצו שוב על מלא עגלה.
-              </p>
-            )}
-          </section>
-        ) : null}
-
-        {tab === "manual" ? (
-          <section className="mt-4" data-fill-section="manual">
-            <h3 className="font-semibold">פתיחה ידנית מהירה (עובד גם בנייד)</h3>
-            <p className="mt-1 text-sm text-[var(--muted)]">
-              סמנו מוצר אחרי שהוספתם אותו. נשארו {remaining} מתוך {items.length}.
-            </p>
-            <ul className="mt-3 space-y-2">
-              {items.map((item) => {
-                const href = storeSearchUrl(storeId, item.barcode);
-                const done = Boolean(checked[item.barcode]);
-                return (
-                  <li
-                    key={item.barcode}
-                    data-fill-item={item.barcode}
-                    className="flex items-start gap-3 rounded-xl border border-[var(--line)] bg-white px-3 py-2"
-                  >
-                    <label className="mt-1 flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={done}
-                        onChange={(event) =>
-                          setChecked((current) => ({
-                            ...current,
-                            [item.barcode]: event.target.checked,
-                          }))
-                        }
-                      />
-                      <span aria-hidden="true">{done ? "✓" : ""}</span>
-                    </label>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium">{item.name}</p>
-                      <p className="text-xs text-[var(--muted)]">
-                        ברקוד {item.barcode} · כמות {item.qty}
-                      </p>
-                      <a
-                        data-store-search-link={item.barcode}
-                        href={href}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-1 inline-block text-sm font-medium text-[var(--accent)]"
-                      >
-                        חיפוש ב{storeName}
-                      </a>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
           </section>
         ) : null}
       </div>

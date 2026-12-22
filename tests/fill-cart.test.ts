@@ -8,6 +8,8 @@ import {
   fillCartButtonLabel,
   mergeRamiLevyCartItems,
   parseFillHash,
+  parseFillLocation,
+  parseFillSearch,
   shufersalSearchQueries,
   shufersalSearchQuery,
   storeSearchUrl,
@@ -108,6 +110,14 @@ describe("#gc_fill= base64url payload", () => {
       storeId: "carrefour",
       items: hebrewItems,
     });
+    expect(parseFillSearch(`?gc_fill=${encoded}`)).toEqual({
+      storeId: "carrefour",
+      items: hebrewItems,
+    });
+    expect(parseFillLocation({ search: `?gc_fill=${encoded}`, hash: "" })).toEqual({
+      storeId: "carrefour",
+      items: hebrewItems,
+    });
     for (const storeId of ["victory", "hatzi-hinam", "mahsanei-hashuk"] as const) {
       const next = encodeFillHashPayload({ storeId, items: hebrewItems });
       expect(decodeFillHashPayload(next!)).toEqual({ storeId, items: hebrewItems });
@@ -117,19 +127,24 @@ describe("#gc_fill= base64url payload", () => {
   it("builds a store URL that stays within the safe length limit", () => {
     const url = buildStoreFillUrl("rami-levy", hebrewItems);
     expect(url).toMatch(
-      /^https:\/\/www\.rami-levy\.co\.il\/he\/online\/market#gc_fill=[A-Za-z0-9_-]+$/,
+      /^https:\/\/www\.rami-levy\.co\.il\/he\/online\/market\?gc_fill=[A-Za-z0-9_-]+#gc_fill=[A-Za-z0-9_-]+$/,
     );
     expect(buildStoreFillUrl("victory", hebrewItems)).toMatch(
-      /^https:\/\/www\.victoryonline\.co\.il\/#gc_fill=[A-Za-z0-9_-]+$/,
+      /^https:\/\/www\.victoryonline\.co\.il\/\?gc_fill=[A-Za-z0-9_-]+#gc_fill=[A-Za-z0-9_-]+$/,
     );
     expect(buildStoreFillUrl("hatzi-hinam", hebrewItems)).toMatch(
-      /^https:\/\/shop\.hazi-hinam\.co\.il\/#gc_fill=[A-Za-z0-9_-]+$/,
+      /^https:\/\/shop\.hazi-hinam\.co\.il\/\?gc_fill=[A-Za-z0-9_-]+#gc_fill=[A-Za-z0-9_-]+$/,
     );
     expect(buildStoreFillUrl("mahsanei-hashuk", hebrewItems)).toMatch(
-      /^https:\/\/www\.mck\.co\.il\/#gc_fill=[A-Za-z0-9_-]+$/,
+      /^https:\/\/www\.mck\.co\.il\/\?gc_fill=[A-Za-z0-9_-]+#gc_fill=[A-Za-z0-9_-]+$/,
     );
     expect(url!.length).toBeLessThanOrEqual(MAX_FILL_URL_LENGTH);
-    expect(parseFillHash(new URL(url!).hash)).toEqual({
+    const parsedUrl = new URL(url!);
+    expect(parseFillHash(parsedUrl.hash)).toEqual({
+      storeId: "rami-levy",
+      items: hebrewItems,
+    });
+    expect(parseFillSearch(parsedUrl.search)).toEqual({
       storeId: "rami-levy",
       items: hebrewItems,
     });

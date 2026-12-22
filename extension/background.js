@@ -156,7 +156,9 @@ function waitForTabComplete(tabId) {
 
 async function openStoreTab(storeId) {
   const store = STORE_TABS[storeId];
-  const existing = await chrome.tabs.query({ url: `https://${store.host}/*` });
+  const existing = await chrome.tabs.query({
+    url: [`https://${store.host}/*`, `https://www.${store.host.replace(/^www\./, "")}/*`, `https://${store.host.replace(/^www\./, "")}/*`],
+  });
   if (existing[0]?.id) {
     const tabId = existing[0].id;
     await chrome.tabs.update(tabId, { active: true, url: store.url });

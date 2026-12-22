@@ -1,19 +1,26 @@
 (() => {
-  const VERSION = "0.1.0";
-  if (location.hostname !== "grocery-compare-xi-virid.vercel.app") return;
+  const VERSION = "1.1.0";
+  if (!gcIsGroceryCompareHost(location.hostname)) return;
 
   function markReady() {
     const root = document.documentElement;
-    if (!root) return;
+    if (!root) {
+      document.addEventListener("readystatechange", markReady, { once: true });
+      return;
+    }
+    root.dataset.gcUserscript = VERSION;
     root.dataset.gcUserscriptVersion = VERSION;
+    const detail = { version: VERSION };
+    try {
+      window.dispatchEvent(new CustomEvent("gc-userscript-ready", { detail }));
+      document.dispatchEvent(new CustomEvent("gc-userscript-ready", { detail }));
+    } catch {
+      /* CustomEvent may be unavailable in very old engines */
+    }
     window.postMessage({ type: "GC_USERSCRIPT_READY", version: VERSION }, window.location.origin);
   }
 
-  if (document.documentElement) {
-    markReady();
-  } else {
-    document.addEventListener("DOMContentLoaded", markReady, { once: true });
-  }
+  markReady();
 
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
