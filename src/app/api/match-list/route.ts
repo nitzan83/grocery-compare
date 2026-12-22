@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { matchParsedLines, matchShoppingList } from "@/lib/list-match";
+import { matchPharmaParsedLines, matchPharmaShoppingList } from "@/lib/pharma/list-match";
 import type { ParsedListLine } from "@/lib/list-parser";
 
 export const runtime = "nodejs";
@@ -33,12 +34,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid json" }, { status: 400 });
   }
 
-  const payload = body as { text?: unknown; lines?: unknown };
+  const payload = body as { text?: unknown; lines?: unknown; mode?: unknown };
+  const pharma = payload.mode === "pharma" || request.nextUrl.searchParams.get("mode") === "pharma";
   if (typeof payload.text === "string") {
     if (payload.text.length > MAX_TEXT) {
       return NextResponse.json({ error: "list too long" }, { status: 400 });
     }
-    const items = matchShoppingList(payload.text).slice(0, MAX_LINES);
+    const items = (pharma ? matchPharmaShoppingList(payload.text) : matchShoppingList(payload.text)).slice(
+      0,
+      MAX_LINES,
+    );
     return NextResponse.json({ items });
   }
 
@@ -46,5 +51,5 @@ export async function POST(request: NextRequest) {
   if (!lines) {
     return NextResponse.json({ error: "text or lines required" }, { status: 400 });
   }
-  return NextResponse.json({ items: matchParsedLines(lines) });
+  return NextResponse.json({ items: pharma ? matchPharmaParsedLines(lines) : matchParsedLines(lines) });
 }

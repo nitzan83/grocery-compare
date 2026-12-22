@@ -74,6 +74,11 @@ export type StoreCardModel = {
   substituteCount?: number;
   swapCount?: number;
   priceHistory?: StoreBasketDelta | null;
+  channel?: "online" | "in-store";
+  badgeHe?: string;
+  updatedAt?: string;
+  searchUrl?: string;
+  sourceNote?: string;
 };
 
 function ils(value: number | null | undefined): string {
@@ -358,6 +363,18 @@ export default function StoreCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-lg font-semibold">{store.nameHe}</h3>
+            {store.badgeHe ? (
+              <span
+                data-channel-badge={store.channel ?? store.storeId}
+                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                  store.channel === "in-store"
+                    ? "bg-amber-100 text-amber-900"
+                    : "bg-[var(--accent-soft)] text-[var(--accent)]"
+                }`}
+              >
+                {store.badgeHe}
+              </span>
+            ) : null}
             {store.cheapestComplete && (
               <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs text-white">
                 הכי זול
@@ -417,13 +434,27 @@ export default function StoreCard({
             {savingsLabel}
           </p>
         ) : null}
-        <p>
-          דמי משלוח:{" "}
-          {store.deliveryFee == null
-            ? "לא ידוע / תלוי כתובת"
-            : ils(store.deliveryFee)}{" "}
-          <span className="text-[var(--muted)]">({feeLabel(store.deliveryFeeStatus)})</span>
-        </p>
+        {store.channel === "in-store" ? (
+          <p data-instore-note={store.storeId}>
+            {store.sourceNote || "מחיר סניף · ללא דמי משלוח"}
+          </p>
+        ) : (
+          <p>
+            דמי משלוח:{" "}
+            {store.deliveryFee == null
+              ? "לא ידוע / תלוי כתובת"
+              : ils(store.deliveryFee)}{" "}
+            <span className="text-[var(--muted)]">({feeLabel(store.deliveryFeeStatus)})</span>
+          </p>
+        )}
+        {store.updatedAt ? (
+          <p className="text-xs text-[var(--muted)]" data-store-updated={store.storeId}>
+            עודכן: {new Date(store.updatedAt).toLocaleString("he-IL")}
+          </p>
+        ) : null}
+        {store.sourceNote && store.channel !== "in-store" ? (
+          <p className="text-xs text-[var(--muted)]">{store.sourceNote}</p>
+        ) : null}
         {minGap ? (
           <p data-min-order-gap-detail={store.storeId} className="font-medium text-[var(--warn)]">
             {minGap} ({feeLabel(store.minOrderStatus)})
@@ -517,6 +548,17 @@ export default function StoreCard({
                   </p>
                 ) : null}
                 {line.found && unitPriceText ? <UnitPricePill text={unitPriceText} /> : null}
+                {store.searchUrl && line.found ? (
+                  <a
+                    href={`${store.searchUrl}${encodeURIComponent(line.barcode)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-flex text-xs font-medium text-[var(--accent)]"
+                    data-store-search={store.storeId}
+                  >
+                    חיפוש ברשת לפי ברקוד
+                  </a>
+                ) : null}
                 {!line.found && chosen?.unitPriceText ? (
                   <UnitPricePill text={chosen.unitPriceText} />
                 ) : null}

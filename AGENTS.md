@@ -9,6 +9,7 @@
 - Build Chrome extension zip: `npm run build:extension`
 - Sync live feeds: `npm run sync:prices`
 - Sync with local PriceFull/PromoFull dumps: `npm run sync:prices -- --local-feeds uploads/`
+- Sync pharma feeds: `npm run sync:pharma`
 
 ## Conventions
 - Hebrew-first UI, `lang="he"` and `dir="rtl"`.

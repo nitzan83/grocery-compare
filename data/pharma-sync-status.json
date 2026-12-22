@@ -1,0 +1,50 @@
+{
+  "syncedAt": "2026-12-22T10:59:23.956Z",
+  "stores": [
+    {
+      "storeId": "super-pharm",
+      "nameHe": "סופר-פארם אונליין",
+      "ok": true,
+      "branchId": "667",
+      "itemCount": 13436,
+      "promoCount": 1234,
+      "priceFile": "PriceFull7290172900007-000-667-20261222-071213.gz",
+      "promoFile": "PromoFull7290172900007-000-667-20261222-071053.gz",
+      "source": "super-pharm-transparency-mirror",
+      "error": "Official portal: Bot challenge for http://prices.super-pharm.co.il/?Category-equals=PriceFull&page=1",
+      "httpStatus": 200,
+      "updatedAt": "2026-12-22T07:12:13+02:00",
+      "syncedAt": "2026-12-22T10:59:23.956Z"
+    },
+    {
+      "storeId": "be-pharm",
+      "nameHe": "Be — מחיר סניף",
+      "ok": true,
+      "branchId": "026",
+      "itemCount": 3893,
+      "promoCount": 784,
+      "priceFile": "PriceFull7290027600007-005-026-20261222-030000.gz",
+      "promoFile": "PromoFull7290027600007-005-026-20261222-030000.gz",
+      "source": "shufersal-transparency",
+      "error": null,
+      "httpStatus": 200,
+      "updatedAt": "2026-12-22T03:00:00+02:00",
+      "syncedAt": "2026-12-22T10:59:23.956Z"
+    },
+    {
+      "storeId": "good-pharm",
+      "nameHe": "גוד פארם — מחיר סניף",
+      "ok": true,
+      "branchId": "051",
+      "itemCount": 4013,
+      "promoCount": 403,
+      "priceFile": "PriceFull7290058197699-000-051-20261222-040514.GZ",
+      "promoFile": "PromoFull7290058197699-000-051-20261222-040514.GZ",
+      "source": "binaprojects",
+      "error": null,
+      "httpStatus": 200,
+      "updatedAt": "2026-12-22T04:05:14+02:00",
+      "syncedAt": "2026-12-22T10:59:23.956Z"
+    }
+  ]
+}

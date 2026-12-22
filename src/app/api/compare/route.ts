@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { compareBasket, type BasketItemInput } from "@/lib/compare";
+import { comparePharmaBasket } from "@/lib/pharma/compare";
 
 export const runtime = "nodejs";
 
@@ -22,6 +23,13 @@ export async function POST(request: NextRequest) {
       barcode: item.barcode.slice(0, 64),
       qty: Math.min(99, Math.max(1, Number(item.qty) || 1)),
     }));
+  const mode =
+    request.nextUrl.searchParams.get("mode") ??
+    (typeof (body as { mode?: unknown }).mode === "string" ? (body as { mode: string }).mode : "");
+  if (mode === "pharma") {
+    const includeBenchmark = (body as { includeBenchmark?: unknown }).includeBenchmark !== false;
+    return NextResponse.json(comparePharmaBasket(cleaned, { includeBenchmark }));
+  }
   const comparison = compareBasket(cleaned);
   return NextResponse.json({
     ...comparison,
