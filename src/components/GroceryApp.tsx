@@ -30,6 +30,7 @@ import {
   type FillableStoreId,
   type FillCartItem,
 } from "@/lib/fill-cart";
+import { isIosDevice, readUserscriptVersion } from "@/lib/mobile-fill";
 import { findBestTwoStoreSplit } from "@/lib/split-basket";
 import {
   rankStoresWithSubstitutes,
@@ -274,8 +275,17 @@ export default function GroceryApp() {
 
     const detected = document.documentElement.dataset.gcExtVersion;
     if (detected) setExtVersion(detected);
-    const detectedUserscript = document.documentElement.dataset.gcUserscriptVersion;
+    const detectedUserscript = readUserscriptVersion(document.documentElement.dataset);
     if (detectedUserscript) setUserscriptVersion(detectedUserscript);
+    const onUserscriptReady = (event: Event) => {
+      const version = (event as CustomEvent<{ version?: string }>).detail?.version;
+      if (version) setUserscriptVersion(version);
+      else {
+        const live = readUserscriptVersion(document.documentElement.dataset);
+        if (live) setUserscriptVersion(live);
+      }
+    };
+    window.addEventListener("gc-userscript-ready", onUserscriptReady);
     const onMessage = (event: MessageEvent) => {
       if (event.source !== window) return;
       if (event.origin !== window.location.origin) return;
@@ -301,11 +311,12 @@ export default function GroceryApp() {
     const readyTimer = window.setTimeout(() => {
       const lateExt = document.documentElement.dataset.gcExtVersion;
       if (lateExt) setExtVersion(lateExt);
-      const lateUserscript = document.documentElement.dataset.gcUserscriptVersion;
+      const lateUserscript = readUserscriptVersion(document.documentElement.dataset);
       if (lateUserscript) setUserscriptVersion(lateUserscript);
     }, 250);
     return () => {
       window.removeEventListener("message", onMessage);
+      window.removeEventListener("gc-userscript-ready", onUserscriptReady);
       window.clearTimeout(readyTimer);
     };
   }, []);
@@ -681,8 +692,13 @@ export default function GroceryApp() {
   };
 
   const handleFillCart = (storeId: FillableStoreId, items: FillCartItem[]) => {
+    const ios = isIosDevice(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
+    if (ios || isMobileClient()) {
+      setFillTarget({ storeId, items });
+      return;
+    }
     const scriptVersion =
-      userscriptVersion || document.documentElement.dataset.gcUserscriptVersion || null;
+      userscriptVersion || readUserscriptVersion(document.documentElement.dataset) || null;
     if (scriptVersion) {
       window.postMessage(
         { type: "GC_FILL_CART_USERSCRIPT", storeId, items },

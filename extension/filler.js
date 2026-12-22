@@ -20,15 +20,17 @@
     }
   }
 
-  const STORE_HOSTS = {
-    "www.carrefour.co.il": "carrefour",
-    "www.rami-levy.co.il": "rami-levy",
-    "www.shufersal.co.il": "shufersal",
-    "www.victoryonline.co.il": "victory",
-    "victoryonline.co.il": "victory",
-    "shop.hazi-hinam.co.il": "hatzi-hinam",
-    "www.mck.co.il": "mahsanei-hashuk",
-  };
+  function storeIdFromHost(hostname) {
+    const host = String(hostname || "").toLowerCase();
+    const bare = host.replace(/^www\./, "");
+    if (bare === "carrefour.co.il" || bare.endsWith(".carrefour.co.il")) return "carrefour";
+    if (bare === "rami-levy.co.il" || bare.endsWith(".rami-levy.co.il")) return "rami-levy";
+    if (bare === "shufersal.co.il" || bare.endsWith(".shufersal.co.il")) return "shufersal";
+    if (bare === "victoryonline.co.il" || bare.endsWith(".victoryonline.co.il")) return "victory";
+    if (bare === "hazi-hinam.co.il" || bare.endsWith(".hazi-hinam.co.il")) return "hatzi-hinam";
+    if (bare === "mck.co.il" || bare.endsWith(".mck.co.il")) return "mahsanei-hashuk";
+    return null;
+  }
 
   const CART_URLS = {
     carrefour: "https://www.carrefour.co.il/",
@@ -39,7 +41,7 @@
     "mahsanei-hashuk": "https://www.mck.co.il/",
   };
 
-  const storeId = STORE_HOSTS[location.hostname];
+  const storeId = storeIdFromHost(location.hostname);
   if (!storeId) return;
 
   const SESSION_KEY = "gc_fill_session";
@@ -54,6 +56,7 @@
     skipped: [],
     total: 0,
     doneCount: 0,
+    currentName: "",
     resume: null,
   };
 
@@ -127,14 +130,16 @@
   }
 
   function hudRoot() {
+    if (!document.documentElement) return null;
     let host = document.getElementById("gc-fill-hud-host");
     if (host?.shadowRoot) return host.shadowRoot;
     host = document.createElement("div");
     host.id = "gc-fill-hud-host";
     host.style.all = "initial";
     host.style.position = "fixed";
-    host.style.left = "16px";
-    host.style.bottom = "16px";
+    host.style.left = "12px";
+    host.style.right = "12px";
+    host.style.bottom = "max(12px, env(safe-area-inset-bottom, 0px))";
     host.style.zIndex = "2147483646";
     document.documentElement.appendChild(host);
     const shadow = host.attachShadow({ mode: "open" });
@@ -143,55 +148,65 @@
         :host { all: initial; }
         .hud {
           direction: rtl;
-          width: min(320px, calc(100vw - 32px));
-          background: #fffdf8;
-          color: #1c1917;
-          border: 1px solid #e7e0d4;
-          border-radius: 16px;
-          box-shadow: 0 10px 30px rgba(28, 25, 23, 0.16);
+          width: 100%;
+          max-width: 560px;
+          margin: 0 auto;
+          background: #0f6b4c;
+          color: #fff;
+          border-radius: 20px;
+          box-shadow: 0 12px 32px rgba(15, 107, 76, 0.28);
           font-family: "Segoe UI", "Heebo", Arial, sans-serif;
-          padding: 12px 14px;
+          padding: 14px 16px 16px;
         }
-        h2 { margin: 0 0 6px; font-size: 15px; }
-        p { margin: 0 0 6px; font-size: 13px; line-height: 1.4; }
-        .muted { color: #57534e; }
-        .warn { color: #9a3412; }
-        ul { margin: 6px 0 0; padding: 0 16px 0 0; max-height: 120px; overflow: auto; font-size: 12px; }
-        .row { display: flex; gap: 8px; margin-top: 10px; }
+        h2 { margin: 0 0 6px; font-size: 16px; }
+        p { margin: 0 0 6px; font-size: 15px; line-height: 1.4; }
+        .muted { color: #e5f4ed; }
+        .warn { color: #ffedd5; }
+        ul { margin: 6px 0 0; padding: 0 16px 0 0; max-height: 96px; overflow: auto; font-size: 12px; }
+        .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
         button {
           border: 0;
           border-radius: 999px;
-          padding: 7px 12px;
+          min-height: 44px;
+          padding: 10px 16px;
           font: inherit;
-          font-size: 13px;
+          font-size: 15px;
+          font-weight: 700;
           cursor: pointer;
         }
-        .primary { background: #0f6b4c; color: #fff; }
+        .primary { background: #fff; color: #0f6b4c; }
         .ghost { background: #e5f4ed; color: #0f6b4c; }
-        .danger { background: #fff; color: #9a3412; border: 1px solid #e7e0d4; }
+        .danger { background: #fff; color: #9a3412; }
       </style>
       <div class="hud" dir="rtl" lang="he">
         <h2>מילוי עגלה</h2>
-        <p id="progress" class="muted">מתחיל...</p>
-        <p id="counts"></p>
+        <p id="progress">ממלא עגלה...</p>
+        <p id="counts" class="muted"></p>
         <p id="pause" class="warn" hidden></p>
         <ul id="skipped"></ul>
         <div class="row">
-          <button type="button" class="danger" id="cancel">ביטול</button>
-          <button type="button" class="ghost" id="continue" hidden>המשך מילוי</button>
+          <button type="button" class="ghost" id="pause-btn">השהיה</button>
+          <button type="button" class="danger" id="cancel">עצירה</button>
+          <button type="button" class="primary" id="continue" hidden>המשך מילוי</button>
           <button type="button" class="primary" id="cart" hidden>עבור לעגלה</button>
           <button type="button" class="ghost" id="close" hidden>סגירה</button>
         </div>
       </div>
     `;
+    shadow.getElementById("pause-btn").addEventListener("click", () => {
+      state.paused = true;
+      showPause("המילוי מושהה. לחצו המשך כשתהיו מוכנים.");
+    });
     shadow.getElementById("cancel").addEventListener("click", () => {
       state.cancelled = true;
+      state.paused = false;
       if (state.resume) state.resume();
     });
     shadow.getElementById("continue").addEventListener("click", () => {
       state.paused = false;
       shadow.getElementById("continue").hidden = true;
       shadow.getElementById("pause").hidden = true;
+      shadow.getElementById("pause-btn").hidden = false;
       if (state.resume) state.resume();
     });
     shadow.getElementById("cart").addEventListener("click", () => {
@@ -203,10 +218,30 @@
     return shadow;
   }
 
+  function bannerProgressText() {
+    const total = Math.max(state.total, 0);
+    const current = total
+      ? Math.min(state.doneCount + (state.doneCount < total ? 1 : 0), total)
+      : 0;
+    const name = state.currentName ? ` · ${state.currentName}` : "";
+    if (!total) return "ממלא עגלה...";
+    return `ממלא עגלה: ${current}/${total}${name}`;
+  }
+
   function renderHud(message) {
     const shadow = hudRoot();
-    shadow.getElementById("progress").textContent =
-      message || `${state.doneCount}/${state.total}`;
+    if (!shadow) return;
+    if (typeof message === "string" && message.startsWith("מחפש ")) {
+      state.currentName = message.slice(5).replace(/\.\.\.$/, "");
+    }
+    const useBanner =
+      !message ||
+      message === "מתחיל..." ||
+      message.startsWith("מחפש ") ||
+      message.startsWith("ממלא עגלה") ||
+      message.startsWith("מתחיל") ||
+      message.startsWith("ממשיך");
+    shadow.getElementById("progress").textContent = useBanner ? bannerProgressText() : message;
     shadow.getElementById("counts").textContent =
       `נוספו ${state.added} · דולגו ${state.skipped.length}`;
     const list = shadow.getElementById("skipped");
@@ -220,20 +255,32 @@
 
   function showPause(text) {
     const shadow = hudRoot();
+    if (!shadow) return;
     const pause = shadow.getElementById("pause");
     pause.hidden = false;
     pause.textContent = text;
     shadow.getElementById("continue").hidden = false;
+    shadow.getElementById("pause-btn").hidden = true;
     renderHud("ממתין לפעולה שלכם");
   }
 
   function showDone() {
     const shadow = hudRoot();
+    if (!shadow) return;
     shadow.getElementById("cancel").hidden = true;
+    shadow.getElementById("pause-btn").hidden = true;
     shadow.getElementById("continue").hidden = true;
     shadow.getElementById("cart").hidden = false;
     shadow.getElementById("close").hidden = false;
     renderHud(state.cancelled ? "המילוי בוטל" : "המילוי הסתיים");
+  }
+
+  function announcePending(job) {
+    if (!job || !Array.isArray(job.items) || job.items.length === 0) return;
+    state.total = job.items.length;
+    state.doneCount = 0;
+    state.currentName = job.items[0]?.name || job.items[0]?.barcode || "";
+    renderHud();
   }
 
   function waitIfPaused() {
@@ -939,6 +986,7 @@
     state.total = job.items.length;
     state.doneCount = resume?.doneCount || 0;
     persistSession();
+    state.currentName = remainingName(job.items, state.doneCount);
     renderHud(state.doneCount ? "ממשיך למלא את העגלה" : "מתחיל למלא את העגלה");
 
     const remaining = job.items.slice(state.doneCount);
@@ -971,7 +1019,12 @@
     }
   }
 
-  window.__gcFiller = { runJob, storeId };
+  function remainingName(items, doneCount) {
+    const item = items[doneCount] || items[0];
+    return item?.name || item?.barcode || "";
+  }
+
+  window.__gcFiller = { runJob, storeId, announcePending };
 
   if (hasChromeRuntime() && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

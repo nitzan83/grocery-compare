@@ -27,12 +27,16 @@ describe("Chrome extension manifest", () => {
         "https://grocery-compare-xi-virid.vercel.app/*",
         "http://localhost:3000/*",
         "https://www.carrefour.co.il/*",
+        "https://carrefour.co.il/*",
         "https://www.rami-levy.co.il/*",
+        "https://rami-levy.co.il/*",
         "https://www.shufersal.co.il/*",
+        "https://shufersal.co.il/*",
         "https://www.victoryonline.co.il/*",
         "https://victoryonline.co.il/*",
         "https://shop.hazi-hinam.co.il/*",
         "https://www.mck.co.il/*",
+        "https://mck.co.il/*",
       ]),
     );
 

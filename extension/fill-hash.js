@@ -1,4 +1,6 @@
 const GC_FILL_HASH_KEY = "gc_fill";
+const GC_FILL_QUERY_KEY = "gc_fill";
+const GC_PENDING_FILL_KEY = "gc_pending_fill";
 const GC_MAX_FILL_URL_LENGTH = 8192;
 const GC_ALLOWED_STORES = new Set([
   "carrefour",
@@ -8,15 +10,6 @@ const GC_ALLOWED_STORES = new Set([
   "hatzi-hinam",
   "mahsanei-hashuk",
 ]);
-const GC_STORE_HOSTS = {
-  "www.carrefour.co.il": "carrefour",
-  "www.rami-levy.co.il": "rami-levy",
-  "www.shufersal.co.il": "shufersal",
-  "www.victoryonline.co.il": "victory",
-  "victoryonline.co.il": "victory",
-  "shop.hazi-hinam.co.il": "hatzi-hinam",
-  "www.mck.co.il": "mahsanei-hashuk",
-};
 const GC_STORE_HOME_URLS = {
   carrefour: "https://www.carrefour.co.il/",
   "rami-levy": "https://www.rami-levy.co.il/he/online/market",
@@ -25,6 +18,27 @@ const GC_STORE_HOME_URLS = {
   "hatzi-hinam": "https://shop.hazi-hinam.co.il/",
   "mahsanei-hashuk": "https://www.mck.co.il/",
 };
+
+function gcStoreIdFromHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  const bare = host.replace(/^www\./, "");
+  if (bare === "carrefour.co.il" || bare.endsWith(".carrefour.co.il")) return "carrefour";
+  if (bare === "rami-levy.co.il" || bare.endsWith(".rami-levy.co.il")) return "rami-levy";
+  if (bare === "shufersal.co.il" || bare.endsWith(".shufersal.co.il")) return "shufersal";
+  if (bare === "victoryonline.co.il" || bare.endsWith(".victoryonline.co.il")) return "victory";
+  if (bare === "hazi-hinam.co.il" || bare.endsWith(".hazi-hinam.co.il")) return "hatzi-hinam";
+  if (bare === "mck.co.il" || bare.endsWith(".mck.co.il")) return "mahsanei-hashuk";
+  return null;
+}
+
+function gcIsGroceryCompareHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  return (
+    host === "grocery-compare-xi-virid.vercel.app" ||
+    host === "localhost" ||
+    host === "127.0.0.1"
+  );
+}
 
 function gcSanitizeFillItems(items) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 80) return null;
@@ -102,11 +116,81 @@ function gcParseFillHash(hash) {
   return gcDecodeFillHashPayload(token);
 }
 
+function gcParseFillSearch(search) {
+  const raw = String(search || "");
+  const query = raw.startsWith("?") ? raw.slice(1) : raw;
+  if (!query) return null;
+  try {
+    const token = new URLSearchParams(query).get(GC_FILL_QUERY_KEY);
+    return token ? gcDecodeFillHashPayload(token) : null;
+  } catch {
+    return null;
+  }
+}
+
+function gcParseFillLocation(locationLike) {
+  const loc = locationLike || {};
+  return gcParseFillSearch(loc.search || "") || gcParseFillHash(loc.hash || "");
+}
+
+function gcPersistPendingFill(payload, storage) {
+  const store = storage || (typeof sessionStorage !== "undefined" ? sessionStorage : null);
+  if (!store || !payload) return;
+  try {
+    store.setItem(GC_PENDING_FILL_KEY, JSON.stringify(payload));
+  } catch {
+    /* sessionStorage may be blocked */
+  }
+}
+
+function gcReadPendingFill(storage) {
+  const store = storage || (typeof sessionStorage !== "undefined" ? sessionStorage : null);
+  if (!store) return null;
+  try {
+    const raw = store.getItem(GC_PENDING_FILL_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    if (!GC_ALLOWED_STORES.has(parsed.storeId)) return null;
+    const items = gcSanitizeFillItems(parsed.items);
+    if (!items) return null;
+    return { storeId: parsed.storeId, items };
+  } catch {
+    return null;
+  }
+}
+
+function gcCapturePendingFill(locationLike, storage) {
+  const loc =
+    locationLike ||
+    (typeof location !== "undefined" ? location : { search: "", hash: "" });
+  const fromUrl = gcParseFillLocation(loc);
+  if (fromUrl) {
+    gcPersistPendingFill(fromUrl, storage);
+    return fromUrl;
+  }
+  return gcReadPendingFill(storage);
+}
+
+function gcStripFillParamsFromUrl(href) {
+  try {
+    const url = new URL(href || (typeof location !== "undefined" ? location.href : ""));
+    url.searchParams.delete(GC_FILL_QUERY_KEY);
+    if (String(url.hash || "").startsWith(`#${GC_FILL_HASH_KEY}=`)) {
+      url.hash = "";
+    }
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 function gcBuildStoreFillUrl(storeId, items) {
   const home = GC_STORE_HOME_URLS[storeId];
   if (!home) return null;
   const cleaned = gcSanitizeFillItems(items);
   if (!cleaned) return null;
+  const join = home.includes("?") ? "&" : "?";
   const attempts = [
     { storeId, items: cleaned },
     {
@@ -121,8 +205,14 @@ function gcBuildStoreFillUrl(storeId, items) {
   for (const payload of attempts) {
     const encoded = gcEncodeFillHashPayload(payload);
     if (!encoded) continue;
-    const url = `${home}#${GC_FILL_HASH_KEY}=${encoded}`;
-    if (url.length <= GC_MAX_FILL_URL_LENGTH) return url;
+    const candidates = [
+      `${home}${join}${GC_FILL_QUERY_KEY}=${encoded}#${GC_FILL_HASH_KEY}=${encoded}`,
+      `${home}${join}${GC_FILL_QUERY_KEY}=${encoded}`,
+      `${home}#${GC_FILL_HASH_KEY}=${encoded}`,
+    ];
+    for (const url of candidates) {
+      if (url.length <= GC_MAX_FILL_URL_LENGTH) return url;
+    }
   }
   return null;
 }

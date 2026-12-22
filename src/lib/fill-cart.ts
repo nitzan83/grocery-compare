@@ -39,7 +39,16 @@ export const USERSCRIPT_DOWNLOAD_PATH = "/downloads/grocery-compare.user.js";
 export const USERSCRIPTS_APP_STORE_URL = "https://apps.apple.com/app/userscripts/id1463298887";
 export const GROCERY_COMPARE_URL = "https://grocery-compare-xi-virid.vercel.app/";
 export const FILL_HASH_KEY = "gc_fill";
+export const FILL_QUERY_KEY = "gc_fill";
+export const PENDING_FILL_STORAGE_KEY = "gc_pending_fill";
 export const MAX_FILL_URL_LENGTH = 8192;
+export const USERSCRIPT_VERSION = "1.1.0";
+
+export type FillStorage = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
+};
 
 export function isFillableStoreId(value: string): value is FillableStoreId {
   return (FILLABLE_STORE_IDS as readonly string[]).includes(value);
@@ -239,9 +248,57 @@ export function parseFillHash(hash: string): FillHashPayload | null {
   return decodeFillHashPayload(token);
 }
 
+export function parseFillSearch(search: string): FillHashPayload | null {
+  const raw = String(search || "");
+  const query = raw.startsWith("?") ? raw.slice(1) : raw;
+  if (!query) return null;
+  const token = new URLSearchParams(query).get(FILL_QUERY_KEY);
+  return token ? decodeFillHashPayload(token) : null;
+}
+
+export function parseFillLocation(locationLike: {
+  search?: string;
+  hash?: string;
+}): FillHashPayload | null {
+  return parseFillSearch(locationLike.search || "") || parseFillHash(locationLike.hash || "");
+}
+
+export function persistPendingFill(storage: FillStorage, payload: FillHashPayload): void {
+  storage.setItem(PENDING_FILL_STORAGE_KEY, JSON.stringify(payload));
+}
+
+export function readPendingFill(storage: FillStorage): FillHashPayload | null {
+  try {
+    const raw = storage.getItem(PENDING_FILL_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { storeId?: unknown; items?: unknown };
+    if (!parsed || typeof parsed !== "object") return null;
+    if (typeof parsed.storeId !== "string" || !isFillableStoreId(parsed.storeId)) return null;
+    const items = sanitizeFillItems(parsed.items);
+    if (!items) return null;
+    return { storeId: parsed.storeId, items };
+  } catch {
+    return null;
+  }
+}
+
+export function captureFillPayload(
+  locationLike: { search?: string; hash?: string },
+  storage: FillStorage,
+): FillHashPayload | null {
+  const fromUrl = parseFillLocation(locationLike);
+  if (fromUrl) {
+    persistPendingFill(storage, fromUrl);
+    return fromUrl;
+  }
+  return readPendingFill(storage);
+}
+
 export function buildStoreFillUrl(storeId: FillableStoreId, items: FillCartItem[]): string | null {
   const cleaned = sanitizeFillItems(items);
   if (!cleaned) return null;
+  const home = STORE_HOME_URLS[storeId];
+  const join = home.includes("?") ? "&" : "?";
   const attempts: FillCartItem[][] = [
     cleaned,
     cleaned.map((item) => ({ barcode: item.barcode, name: item.barcode, qty: item.qty })),
@@ -249,8 +306,14 @@ export function buildStoreFillUrl(storeId: FillableStoreId, items: FillCartItem[
   for (const attempt of attempts) {
     const encoded = encodeFillHashPayload({ storeId, items: attempt });
     if (!encoded) continue;
-    const url = `${STORE_HOME_URLS[storeId]}#${FILL_HASH_KEY}=${encoded}`;
-    if (url.length <= MAX_FILL_URL_LENGTH) return url;
+    const candidates = [
+      `${home}${join}${FILL_QUERY_KEY}=${encoded}#${FILL_HASH_KEY}=${encoded}`,
+      `${home}${join}${FILL_QUERY_KEY}=${encoded}`,
+      `${home}#${FILL_HASH_KEY}=${encoded}`,
+    ];
+    for (const url of candidates) {
+      if (url.length <= MAX_FILL_URL_LENGTH) return url;
+    }
   }
   return null;
 }
