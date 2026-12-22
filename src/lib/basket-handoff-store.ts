@@ -136,10 +136,16 @@ export function parseBasketHandoffItems(raw: unknown): Array<{ barcode: string; 
   return items;
 }
 
+function itemCountLabel(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
 export function buildBasketHandoffPrompt(handoff: BasketHandoff, url: string): string {
+  const heCount = itemCountLabel(handoff.items.length, "מוצר", "מוצרים");
+  const enCount = itemCountLabel(handoff.items.length, "item", "items");
   return [
-    `מלא את העגלה ב${handoff.storeName} לפי הסל הזה (${handoff.items.length} מוצרים).`,
-    `Fill the ${handoff.storeName} cart from this basket (${handoff.items.length} items).`,
+    `מלא את העגלה ב${handoff.storeName} לפי הסל הזה (${heCount}).`,
+    `Fill the ${handoff.storeName} cart from this basket (${enCount}).`,
     `Handoff JSON: ${url}`,
     `MCP: ${MCP_ENDPOINT_URL}`,
     "אפשר גם לקרוא לכלי get_basket_handoff עם הטוקן מהכתובת.",

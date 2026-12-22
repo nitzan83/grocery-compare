@@ -70,6 +70,8 @@ describe("basket handoff HTTP routes", () => {
     expect(isValidBasketHandoffToken(created.token)).toBe(true);
     expect(created.url).toContain(`/api/basket-handoff/${created.token}`);
     expect(created.prompt).toContain("מלא רק את העגלה ואל תבצע תשלום");
+    expect(created.prompt).toContain("2 מוצרים");
+    expect(created.prompt).toContain("2 items");
     expect(created.prompt).toContain(created.url);
     expect(Date.parse(created.expiresAt)).toBeGreaterThan(Date.now() + 23 * 60 * 60 * 1000);
 
