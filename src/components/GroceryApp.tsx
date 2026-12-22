@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ChpPanel from "@/components/ChpPanel";
 import CoupleListPanel from "@/components/CoupleListPanel";
 import DeliverySlotBar, { type DeliveryAddressForm } from "@/components/DeliverySlotBar";
 import FillCartModal from "@/components/FillCartModal";
 import InstallHomeScreen from "@/components/InstallHomeScreen";
+import OnboardingGuide from "@/components/OnboardingGuide";
 import PasteListModal from "@/components/PasteListModal";
 import ProductImage from "@/components/ProductImage";
 import SplitBasketCard from "@/components/SplitBasketCard";
@@ -31,6 +32,11 @@ import {
   type FillCartItem,
 } from "@/lib/fill-cart";
 import { isIosDevice, readUserscriptVersion } from "@/lib/mobile-fill";
+import {
+  loadOnboardingDismissed,
+  saveOnboardingDismissed,
+  shouldShowOnboardingGuide,
+} from "@/lib/onboarding";
 import { findBestTwoStoreSplit } from "@/lib/split-basket";
 import {
   rankStoresWithSubstitutes,
@@ -227,6 +233,9 @@ export default function GroceryApp() {
   const [deliveryError, setDeliveryError] = useState<string | null>(null);
   const [hideUncovered, setHideUncovered] = useState(false);
   const [storeSort, setStoreSort] = useState<"cheap" | "fast">("cheap");
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
+  const [onboardingForcedOpen, setOnboardingForcedOpen] = useState(false);
+  const previousBasketEmpty = useRef(true);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -267,6 +276,7 @@ export default function GroceryApp() {
       saveCoupleListToken(nextToken);
     }
     setCoupleNickname(loadCoupleNickname());
+    setOnboardingDismissed(loadOnboardingDismissed());
     setHydrated(true);
     fetch("/api/status")
       .then((res) => res.json())
@@ -627,6 +637,37 @@ export default function GroceryApp() {
   const modalOpen = Boolean(fillTarget || pasteListOpen);
   const showMobileBar =
     hydrated && productCount >= 1 && !comparisonInView && !modalOpen;
+  const basketEmpty = comparisonBasket.length === 0;
+  const showOnboarding = shouldShowOnboardingGuide({
+    hydrated,
+    dismissed: onboardingDismissed,
+    basketEmpty,
+    forcedOpen: onboardingForcedOpen,
+  });
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (previousBasketEmpty.current && !basketEmpty) {
+      setOnboardingForcedOpen(false);
+    }
+    previousBasketEmpty.current = basketEmpty;
+  }, [basketEmpty, hydrated]);
+
+  const dismissOnboarding = () => {
+    saveOnboardingDismissed();
+    setOnboardingDismissed(true);
+    setOnboardingForcedOpen(false);
+  };
+
+  const reopenOnboarding = () => {
+    setOnboardingForcedOpen(true);
+    window.requestAnimationFrame(() => {
+      document.getElementById("onboarding-guide")?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+  };
 
   const saveCurrentAsUsual = () => {
     const saved = saveUsualBasket(basket);
@@ -721,7 +762,7 @@ export default function GroceryApp() {
 
   return (
     <div
-      className={`mx-auto min-h-screen max-w-6xl px-4 py-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 ${
+      className={`mx-auto min-h-screen max-w-6xl overflow-x-hidden px-4 py-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-6 ${
         showMobileBar
           ? "pb-[calc(7rem+env(safe-area-inset-bottom))]"
           : "pb-[max(1rem,env(safe-area-inset-bottom))]"
@@ -743,8 +784,17 @@ export default function GroceryApp() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              data-onboarding-toggle
+              onClick={reopenOnboarding}
+              className="rounded-full border border-[var(--line)] bg-white px-3 py-1.5 text-sm font-medium text-[var(--muted)]"
+            >
+              איך זה עובד?
+            </button>
+            <button
+              type="button"
               data-couple-list-open
               onClick={() => scrollToId("couple-list")}
+              title="רשימת קניות משותפת בלי חשבון"
               className="rounded-full border border-[var(--accent)] bg-white px-3 py-1.5 text-sm font-semibold text-[var(--accent)]"
             >
               {coupleToken ? "רשימה משותפת · מסונכרן" : "רשימה משותפת לזוג"}
@@ -819,6 +869,12 @@ export default function GroceryApp() {
           </div>
         )}
       </header>
+
+      {showOnboarding ? (
+        <div id="onboarding-guide" className="scroll-mt-28">
+          <OnboardingGuide onDismiss={dismissOnboarding} />
+        </div>
+      ) : null}
 
       <CoupleListPanel
         list={coupleList}
@@ -898,6 +954,7 @@ export default function GroceryApp() {
         <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
+            data-sample-basket
             onClick={loadSample}
             className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-white"
           >
@@ -909,7 +966,7 @@ export default function GroceryApp() {
             onClick={() => setPasteListOpen(true)}
             className="rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-2 text-sm font-semibold text-[var(--accent)]"
           >
-            הדבק רשימה (וואטסאפ)
+            הדבק רשימה מוואטסאפ
           </button>
           {basket.length > 0 && (
             <button
@@ -925,6 +982,11 @@ export default function GroceryApp() {
             </button>
           )}
         </div>
+        {showOnboarding ? null : (
+          <p data-search-hint className="mt-2 text-xs text-[var(--muted)]">
+            חפשו מוצר, הדביקו רשימה מוואטסאפ או מהערות, או טענו סל לדוגמה כדי להתחיל השוואה.
+          </p>
+        )}
         {searching && <p className="mt-3 text-sm text-[var(--muted)]">מחפש...</p>}
         {hits.length > 0 && (
           <ul
@@ -1020,8 +1082,7 @@ export default function GroceryApp() {
         </div>
         {namedBasket.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">
-            הוסיפו מוצרים מהחיפוש, הדביקו רשימה מוואטסאפ, או טענו סל שבועי לדוגמה כדי לראות השוואה
-            אמיתית.
+            הסל ריק. הוסיפו מוצרים מהחיפוש כדי לראות מחירים אמיתיים.
           </p>
         ) : (
           <ul className="space-y-2">
@@ -1128,6 +1189,11 @@ export default function GroceryApp() {
             </button>
           </div>
         </div>
+        <p data-compare-mode-hint className="mb-4 text-xs text-[var(--muted)]">
+          {tab === "online"
+            ? "משלוח אונליין: מחיר כולל דמי משלוח, מינימום הזמנה, מבצעים ומוצרים חסרים."
+            : "סניף פיזי לפי CHP: מחיר במדף, בלי דמי משלוח ובלי לערבב עם אונליין."}
+        </p>
 
         {tab === "online" ? (
           <>

@@ -33,7 +33,12 @@ export default function DeliverySlotBar({
       className="mb-4 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4"
     >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-semibold">בדוק זמני משלוח לפי כתובת</h3>
+        <div className="min-w-0">
+          <h3 className="text-base font-semibold">בדוק זמני משלוח לפי כתובת</h3>
+          <p data-delivery-hint className="mt-0.5 text-xs text-[var(--muted)]">
+            הזינו עיר כדי לראות מתי כל רשת יכולה להגיע אליכם, ואם היא בכלל מכסה את הכתובת.
+          </p>
+        </div>
         <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
           <input
             type="checkbox"
