@@ -97,7 +97,8 @@ type StoreComparison = StoreCardModel & {
   swapCount?: number;
 };
 
-const STORAGE_KEY = "grocery-compare-basket";
+const STORAGE_KEY = "gc_basket";
+const LEGACY_STORAGE_KEY = "grocery-compare-basket";
 
 function ils(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value)) return "—";
@@ -244,7 +245,7 @@ export default function GroceryApp() {
       setBasket(fromUrl);
     } else {
       try {
-        const stored = localStorage.getItem(STORAGE_KEY);
+        const stored = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
         if (stored) setBasket(JSON.parse(stored) as BasketItem[]);
       } catch {
         /* ignore */
@@ -335,6 +336,8 @@ export default function GroceryApp() {
     if (!hydrated) return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(basket));
     const params = new URLSearchParams();
+    const currentMode = new URLSearchParams(window.location.search).get("mode");
+    if (currentMode === "pharma") params.set("mode", "pharma");
     if (coupleToken) params.set("list", coupleToken);
     else if (basket.length > 0) params.set("b", serializeBasket(basket));
     if (tab === "chp") params.set("tab", "chp");

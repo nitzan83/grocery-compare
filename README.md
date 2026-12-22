@@ -7,6 +7,7 @@ Online prices come from official Price Transparency Law feeds. In-store branch p
 ```bash
 npm install
 npm run sync:prices
+npm run sync:pharma
 npm run record:snapshot -- --seed-from-git
 # Optional: ingest official dumps named <storeId>-<branchId>-pricefull.xml.gz
 npm run sync:prices -- --local-feeds uploads/
@@ -15,6 +16,8 @@ npm run dev
 ```
 
 בכניסה ראשונה עם סל ריק מופיע מדריך קצר של 3 צעדים. אפשר להסתיר אותו ולפתוח שוב מ־**איך זה עובד?** בכותרת.
+
+לשונית **פארם ותינוקות** (`/?mode=pharma`) משווה חיתולים, תמ״ל, מגבונים וטיפוח בין סופר-פארם אונליין, Be וגוד פארם לפי ברקוד מדויק מקבצי שקיפות המחירים. סל הסופרמרקט (`gc_basket`) וסל הפארם (`gc_pharma_basket`) נשמרים בנפרד.
 
 אפשר להדביק רשימת קניות מוואטסאפ או מהערות בכפתור **הדבק רשימה מוואטסאפ** ולהוסיף את המוצרים לסל אחרי התאמה לקטלוג האמיתי.
 

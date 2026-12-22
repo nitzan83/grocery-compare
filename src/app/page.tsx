@@ -1,5 +1,5 @@
-import GroceryApp from "@/components/GroceryApp";
+import AppShell from "@/components/AppShell";
 
 export default function Home() {
-  return <GroceryApp />;
+  return <AppShell />;
 }

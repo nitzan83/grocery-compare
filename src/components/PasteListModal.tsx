@@ -62,9 +62,11 @@ function toReviewRow(item: ListMatchItem): ReviewRow {
 export default function PasteListModal({
   onClose,
   onAdd,
+  mode = "grocery",
 }: {
   onClose: () => void;
   onAdd: (items: Array<{ barcode: string; qty: number; name: string }>) => void;
+  mode?: "grocery" | "pharma";
 }) {
   const [text, setText] = useState("");
   const [matching, setMatching] = useState(false);
@@ -101,7 +103,7 @@ export default function PasteListModal({
       const res = await fetch("/api/match-list", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: payload }),
+        body: JSON.stringify({ text: payload, mode }),
       });
       if (!res.ok) throw new Error("match failed");
       const data = (await res.json()) as { items: ListMatchItem[] };
@@ -154,7 +156,11 @@ export default function PasteListModal({
       return;
     }
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(query.trim())}`);
+      const searchPath =
+        mode === "pharma"
+          ? `/api/pharma/search?q=${encodeURIComponent(query.trim())}`
+          : `/api/search?q=${encodeURIComponent(query.trim())}`;
+      const res = await fetch(searchPath);
       const data = (await res.json()) as { results: SearchHit[] };
       updateRow(index, { searchHits: data.results ?? [] });
     } catch {
