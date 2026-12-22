@@ -256,8 +256,8 @@ export default function CoupleListPanel({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold">רשימה משותפת לזוג</h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            בלי חשבון ובלי סיסמה. שתפו קישור, הוסיפו פריטים משני הטלפונים, וההשוואה מתעדכנת יחד.
+          <p data-couple-hint className="mt-1 text-sm text-[var(--muted)]">
+            רשימת קניות משותפת בלי חשבון: שתפו קישור, הוסיפו פריטים משני הטלפונים, וההשוואה מתעדכנת יחד.
           </p>
         </div>
         {token ? (

@@ -12,12 +12,17 @@ import {
   type FillCartItem,
 } from "@/lib/fill-cart";
 import {
+  FILL_RECOMMENDED_PILL,
+  detectFillDevice,
+  recommendedFillHint,
+  recommendedFillTab,
+  type FillModalTab,
+} from "@/lib/fill-recommend";
+import {
   completeExpressReturn,
   expressDoneCount,
   expressNextButtonLabel,
   expressProgressLabel,
-  isIosChrome,
-  isIosDevice,
   loadExpressProgress,
   loadSafariChecklist,
   markExpressAwaitingReturn,
@@ -42,7 +47,7 @@ import {
 } from "@/lib/remote-fill-code";
 import { MCP_ENDPOINT_URL } from "@/lib/public-app";
 
-type ModalTab = "desktop" | "ios" | "express" | "remote" | "ai";
+type ModalTab = FillModalTab;
 
 type BasketHandoffUi = {
   token: string;
@@ -76,15 +81,35 @@ function detectUserscriptVersion(): string | null {
 
 function browserFlags() {
   if (typeof navigator === "undefined") {
-    return { ios: false, crios: false, mobile: false };
+    return { ios: false, crios: false, mobile: false, chromiumDesktop: false };
   }
-  const ios = isIosDevice(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
-  const mobile = ios || /Android|Mobile/i.test(navigator.userAgent);
-  return {
-    ios,
-    crios: isIosChrome(navigator.userAgent),
-    mobile,
-  };
+  return detectFillDevice({
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints,
+  });
+}
+
+function TabIntro({
+  summary,
+  steps,
+}: {
+  summary: string;
+  steps: readonly [string, string, string];
+}) {
+  return (
+    <div className="space-y-2">
+      <p data-fill-tab-summary className="text-sm leading-6">
+        <span className="font-semibold">מה זה עושה: </span>
+        {summary}
+      </p>
+      <ol data-fill-tab-steps className="list-decimal space-y-1 pr-5 text-sm leading-6">
+        {steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+    </div>
+  );
 }
 
 async function copyText(value: string): Promise<boolean> {
@@ -118,7 +143,10 @@ export default function FillCartModal({
   items: FillCartItem[];
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<ModalTab>(() => (browserFlags().mobile ? "express" : "desktop"));
+  const [tab, setTab] = useState<ModalTab>(() => recommendedFillTab(browserFlags()));
+  const [recommendedTab, setRecommendedTab] = useState<ModalTab>(() =>
+    recommendedFillTab(browserFlags()),
+  );
   const [ios, setIos] = useState(false);
   const [crios, setCrios] = useState(false);
   const [userscriptVersion, setUserscriptVersion] = useState<string | null>(null);
@@ -151,7 +179,9 @@ export default function FillCartModal({
     const flags = browserFlags();
     setIos(flags.ios);
     setCrios(flags.crios);
-    setTab(flags.mobile ? "express" : "desktop");
+    const nextRecommended = recommendedFillTab(flags);
+    setRecommendedTab(nextRecommended);
+    setTab(nextRecommended);
     setChecklist(loadSafariChecklist(window.localStorage));
     setProgress(loadExpressProgress(window.localStorage, storeId, items));
     const savedCode = loadRemoteFillCode(window.localStorage);
@@ -390,9 +420,36 @@ export default function FillCartModal({
   }, [createAiHandoff, handoff, handoffError, handoffLoading, tab]);
 
   const tabClass = (id: ModalTab) =>
-    `min-h-11 rounded-full px-2 py-2 text-center text-xs font-semibold sm:px-3 sm:text-sm ${
+    `flex min-h-11 min-w-0 flex-col items-center justify-center rounded-2xl px-1.5 py-2 text-center text-[11px] font-semibold leading-tight sm:px-3 sm:text-sm ${
       tab === id ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"
     }`;
+
+  const renderTabButton = (id: ModalTab, label: string) => {
+    const recommended = recommendedTab === id;
+    return (
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === id}
+        data-fill-tab={id}
+        data-fill-recommended={recommended ? "true" : undefined}
+        onClick={() => setTab(id)}
+        className={tabClass(id)}
+      >
+        <span className="max-w-full break-words">{label}</span>
+        {recommended ? (
+          <span
+            data-fill-recommended-pill
+            className={`mt-1 max-w-full rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-tight ${
+              tab === id ? "bg-white/20 text-white" : "bg-[var(--accent-soft)] text-[var(--accent)]"
+            }`}
+          >
+            {FILL_RECOMMENDED_PILL}
+          </span>
+        ) : null}
+      </button>
+    );
+  };
 
   return (
     <div
@@ -431,67 +488,31 @@ export default function FillCartModal({
         <div
           role="tablist"
           aria-label="אופן מילוי העגלה"
-          className="mt-4 grid grid-cols-2 gap-1 rounded-2xl border border-[var(--line)] bg-white p-1 sm:grid-cols-3"
+          className="mt-4 grid grid-cols-2 gap-1 overflow-x-hidden rounded-2xl border border-[var(--line)] bg-white p-1 sm:grid-cols-3"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "express"}
-            data-fill-tab="express"
-            onClick={() => setTab("express")}
-            className={tabClass("express")}
-          >
-            מילוי מהיר
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "ios"}
-            data-fill-tab="ios"
-            onClick={() => setTab("ios")}
-            className={tabClass("ios")}
-          >
-            Safari
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "desktop"}
-            data-fill-tab="desktop"
-            onClick={() => setTab("desktop")}
-            className={tabClass("desktop")}
-          >
-            דסקטופ
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "remote"}
-            data-fill-tab="remote"
-            onClick={() => setTab("remote")}
-            className={tabClass("remote")}
-          >
-            שלח למחשב (Chrome)
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "ai"}
-            data-fill-tab="ai"
-            onClick={() => setTab("ai")}
-            className={tabClass("ai")}
-          >
-            שלח לסוכן AI
-          </button>
+          {renderTabButton("express", "מילוי מהיר")}
+          {renderTabButton("desktop", "תוסף Chrome")}
+          {renderTabButton("remote", "שלח למחשב")}
+          {renderTabButton("ios", "Safari")}
+          {renderTabButton("ai", "סוכן AI")}
         </div>
+        {recommendedFillHint(recommendedTab) ? (
+          <p data-fill-recommended-hint className="mt-2 text-xs text-[var(--muted)]">
+            {recommendedFillHint(recommendedTab)}
+          </p>
+        ) : null}
 
         {tab === "express" ? (
           <section className="mt-4 space-y-3" data-fill-section="express">
             <h3 className="text-lg font-semibold">מילוי מהיר בנייד (בלי התקנות)</h3>
-            <p className="text-sm text-[var(--muted)]">
-              עובד ב-Chrome וב-Safari באייפון, בלי אפליקציות ובלי שינוי הגדרות. פותחים מוצר, מוסיפים
-              לעגלה, וחוזרים לכאן.
-            </p>
+            <TabIntro
+              summary="בלי התקנות — הכי מהיר. פותחים כל מוצר באתר הרשת, מוסיפים לעגלה, וחוזרים לכאן."
+              steps={[
+                "לחצו על המוצר הבא כדי לפתוח אותו באתר הרשת.",
+                "הוסיפו אותו לעגלה בחשבון שלכם.",
+                "חזרו לכאן והמשיכו עד שכל המוצרים מסומנים.",
+              ]}
+            />
             <div data-express-progress className="rounded-2xl border border-[var(--line)] bg-white p-3">
               <div className="mb-2 flex items-center justify-between gap-2 text-sm font-semibold">
                 <span>{expressProgressLabel(doneCount, items.length)}</span>
@@ -592,6 +613,14 @@ export default function FillCartModal({
         {tab === "ios" ? (
           <section className="mt-4 space-y-3" data-fill-section="ios">
             <h3 className="text-lg font-semibold">מילוי אוטומטי (Safari)</h3>
+            <TabIntro
+              summary="ב-Safari באייפון מתקינים סקריפט קטן שממלא את העגלה אוטומטית בחשבון המחובר שלכם."
+              steps={[
+                "התקינו את אפליקציית Userscripts מה-App Store.",
+                "הפעילו אותה בהגדרות Safari, כולל הרשאה לכל האתרים.",
+                "התקינו את הסקריפט, רעננו את הדף, ולחצו התחל מילוי.",
+              ]}
+            />
             {crios ? (
               <div
                 data-chrome-ios-callout
@@ -766,7 +795,7 @@ export default function FillCartModal({
             ) : null}
             {ios ? null : (
               <p className="text-xs text-[var(--muted)]">
-                המילוי האוטומטי ב-Userscripts מיועד ל-Safari באייפון. במחשב עדיף לשונית דסקטופ.
+                המילוי האוטומטי ב-Userscripts מיועד ל-Safari באייפון. במחשב עדיף תוסף Chrome.
               </p>
             )}
           </section>
@@ -774,11 +803,15 @@ export default function FillCartModal({
 
         {tab === "desktop" ? (
           <section className="mt-4 space-y-3" data-fill-section="desktop">
-            <h3 className="font-semibold">מילוי אוטומטי בקליק (דסקטופ Chrome)</h3>
-            <p className="text-sm text-[var(--muted)]">
-              התוסף ממלא את העגלה בלשונית המחוברת שלכם ב{storeName}. אחרי ההתקנה רעננו את הדף ולחצו שוב
-              על הכפתור.
-            </p>
+            <h3 className="font-semibold">מילוי אוטומטי בקליק (תוסף Chrome)</h3>
+            <TabIntro
+              summary={`התוסף ממלא את כל העגלה ב${storeName} בחשבון המחובר שלכם, בלי תשלום.`}
+              steps={[
+                "הורידו את התוסף וחלצו את הקובץ למחשב.",
+                "ב-Chrome פתחו את דף ההרחבות, הדליקו מצב מפתח, וטענו את התיקייה.",
+                "רעננו את הדף ולחצו שוב על מלא עגלה.",
+              ]}
+            />
             <a
               data-extension-download
               href={EXTENSION_DOWNLOAD_PATH}
@@ -787,29 +820,24 @@ export default function FillCartModal({
             >
               הורדת התוסף
             </a>
-            <ol className="list-decimal space-y-1 pr-5 text-sm">
-              <li>
-                פתחו <span className="font-medium">chrome://extensions</span>
-              </li>
-              <li>הדליקו את &quot;מצב מפתח&quot;</li>
-              <li>לחצו על &quot;טעינת פריט לא ארוז&quot; ובחרו את התיקייה שחולצה</li>
-            </ol>
+            <p className="text-xs text-[var(--muted)]">
+              בדף ההרחבות: <span className="font-medium">chrome://extensions</span> ← מצב מפתח ← טעינת
+              פריט לא ארוז.
+            </p>
           </section>
         ) : null}
 
         {tab === "remote" ? (
           <section className="mt-4 space-y-3" data-fill-section="remote">
             <h3 className="text-lg font-semibold">שלח למחשב (Chrome)</h3>
-            <p className="text-sm text-[var(--muted)]">
-              בנו את הסל בנייד, והמחשב המחובר יפתח את {storeName} וימלא את העגלה בחשבון שכבר מחובר.
-              אין כאן תשלום או שליחת הזמנה.
-            </p>
-            <ol className="list-decimal space-y-1 pr-5 text-sm">
-              <li>
-                במחשב: התקינו את התוסף ולחצו <span className="font-medium">צור קוד חיבור</span>.
-              </li>
-              <li>בנייד: הזינו את הקוד ולחצו שליחה. העגלה תתמלא ב-Chrome במחשב.</li>
-            </ol>
+            <TabIntro
+              summary="בונים סל בנייד, שולחים למחשב בלחיצה, והעגלה מתמלאת לבד בחשבון המחובר שלכם."
+              steps={[
+                "במחשב: התקינו את תוסף Chrome ולחצו צור קוד חיבור.",
+                "בנייד: הזינו את הקוד בן 6 התווים.",
+                `לחצו שליחה — העגלה תתמלא ב-Chrome במחשב ב${storeName}.`,
+              ]}
+            />
             <a
               data-extension-download
               href={EXTENSION_DOWNLOAD_PATH}
@@ -883,10 +911,14 @@ export default function FillCartModal({
         {tab === "ai" ? (
           <section className="mt-4 space-y-3" data-fill-section="ai">
             <h3 className="text-lg font-semibold">שלח לסוכן AI</h3>
-            <p className="text-sm text-[var(--muted)]">
-              יוצרים קישור ל-24 שעות עם הסל של {storeName}. הסוכן ממלא רק את העגלה — בלי תשלום או
-              שליחת הזמנה.
-            </p>
+            <TabIntro
+              summary="מעתיקים פרומפט מוכן ל-Grok, Claude או ChatGPT כדי שהסוכן ימלא עבורכם את העגלה."
+              steps={[
+                "המתינו שהקישור והפרומפט יופיעו כאן.",
+                "העתיקו את הפרומפט המוכן.",
+                "הדביקו אותו ב-Grok, Claude או ChatGPT — הסוכן ממלא רק את העגלה.",
+              ]}
+            />
             {handoffLoading ? (
               <p data-ai-handoff-status="loading" className="text-sm text-[var(--muted)]">
                 יוצרים קישור מאובטח לסוכן...
@@ -974,6 +1006,13 @@ export default function FillCartModal({
             ) : null}
           </section>
         ) : null}
+
+        <p
+          data-fill-safety
+          className="mt-4 rounded-2xl bg-[var(--accent-soft)] px-3 py-2 text-xs leading-5 text-[var(--accent)]"
+        >
+          אנחנו אף פעם לא מבצעים תשלום או הזמנה — אתם עוברים על העגלה ומאשרים בעצמכם באתר הרשת.
+        </p>
       </div>
     </div>
   );
