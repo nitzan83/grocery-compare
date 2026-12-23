@@ -1,18 +1,18 @@
 {
-  "syncedAt": "2026-12-22T08:48:22.598Z",
+  "syncedAt": "2026-12-23T08:43:48.859Z",
   "stores": [
     {
       "storeId": "shufersal",
       "nameHe": "שופרסל אונליין",
       "ok": true,
       "branchId": "413",
-      "itemCount": 15558,
-      "promoCount": 2384,
-      "priceFile": "PriceFull7290027600007-002-413-20261222-034000.gz",
-      "promoFile": "PromoFull7290027600007-002-413-20261222-034000.gz",
+      "itemCount": 15519,
+      "promoCount": 2382,
+      "priceFile": "PriceFull7290027600007-002-413-20261223-034000.gz",
+      "promoFile": "PromoFull7290027600007-002-413-20261223-034000.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-22T08:48:22.598Z"
+      "syncedAt": "2026-12-23T08:43:48.859Z"
     },
     {
       "storeId": "rami-levy",
@@ -71,26 +71,26 @@
       "nameHe": "Wolt Market",
       "ok": true,
       "branchId": "016",
-      "itemCount": 5226,
-      "promoCount": 559,
-      "priceFile": "PriceFull7290058249350-000-016-20261222-000042.gz",
-      "promoFile": "PromoFull7290058249350-000-016-20261222-000059.gz",
+      "itemCount": 5224,
+      "promoCount": 530,
+      "priceFile": "PriceFull7290058249350-000-016-20261223-000024.gz",
+      "promoFile": "PromoFull7290058249350-000-016-20261223-000047.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-22T08:48:22.598Z"
+      "syncedAt": "2026-12-23T08:43:48.859Z"
     },
     {
       "storeId": "tiv-taam",
       "nameHe": "טיב טעם אונליין",
       "ok": true,
       "branchId": "502",
-      "itemCount": 15339,
-      "promoCount": 2201,
-      "priceFile": "PriceFull7290873255550-000-502-20261222-004004.gz",
-      "promoFile": "PromoFull7290873255550-000-502-20261222-004004.gz",
+      "itemCount": 15346,
+      "promoCount": 2200,
+      "priceFile": "PriceFull7290873255550-000-502-20261223-004004.gz",
+      "promoFile": "PromoFull7290873255550-000-502-20261223-004004.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-22T08:48:22.598Z"
+      "syncedAt": "2026-12-23T08:43:48.859Z"
     },
     {
       "storeId": "hatzi-hinam",
@@ -110,26 +110,26 @@
       "nameHe": "קשת טעמים אונליין",
       "ok": true,
       "branchId": "116",
-      "itemCount": 14382,
-      "promoCount": 2895,
-      "priceFile": "PriceFull7290785400000-001-116-20261222-001002.gz",
-      "promoFile": "PromoFull7290785400000-001-116-20261222-001308.gz",
+      "itemCount": 14360,
+      "promoCount": 2903,
+      "priceFile": "PriceFull7290785400000-001-116-20261223-001005.gz",
+      "promoFile": "PromoFull7290785400000-001-116-20261223-001312.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-22T08:48:22.598Z"
+      "syncedAt": "2026-12-23T08:43:48.859Z"
     },
     {
       "storeId": "yochananof",
       "nameHe": "יוחננוף",
       "ok": true,
       "branchId": "001",
-      "itemCount": 10678,
-      "promoCount": 1450,
-      "priceFile": "PriceFull7290803800003-000-001-20261222-004100.gz",
-      "promoFile": "PromoFull7290803800003-000-001-20261222-004100.gz",
+      "itemCount": 10682,
+      "promoCount": 1418,
+      "priceFile": "PriceFull7290803800003-000-001-20261223-004032.gz",
+      "promoFile": "PromoFull7290803800003-000-001-20261223-004032.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-22T08:48:22.598Z"
+      "syncedAt": "2026-12-23T08:43:48.859Z"
     }
   ]
 }
