@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-26T05:40:01.608Z",
+  "updatedAt": "2026-12-26T08:37:44.374Z",
   "snapshots": [
     {
       "date": "2026-12-19",
@@ -61,7 +61,7 @@
       "date": "2026-12-26",
       "file": "2026-12-26.json.gz",
       "source": "live-prices",
-      "pricesUpdatedAt": "2026-12-26T05:38:26.129Z",
+      "pricesUpdatedAt": "2026-12-26T08:36:09.175Z",
       "barcodeCount": 52677,
       "storeCount": 10
     }
