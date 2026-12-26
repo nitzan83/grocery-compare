@@ -1,18 +1,18 @@
 {
-  "syncedAt": "2026-12-25T08:57:01.311Z",
+  "syncedAt": "2026-12-26T05:38:26.129Z",
   "stores": [
     {
       "storeId": "shufersal",
       "nameHe": "שופרסל אונליין",
       "ok": true,
       "branchId": "413",
-      "itemCount": 15513,
-      "promoCount": 2377,
-      "priceFile": "PriceFull7290027600007-002-413-20261225-034000.gz",
-      "promoFile": "PromoFull7290027600007-002-413-20261225-034000.gz",
+      "itemCount": 15550,
+      "promoCount": 2227,
+      "priceFile": "PriceFull7290027600007-002-413-20261226-034000.gz",
+      "promoFile": "PromoFull7290027600007-002-413-20261226-034000.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-25T08:57:01.311Z"
+      "syncedAt": "2026-12-26T05:38:26.129Z"
     },
     {
       "storeId": "rami-levy",
@@ -36,7 +36,7 @@
       "promoCount": 5931,
       "priceFile": "mahsanei-hashuk-97-pricefull.xml.gz",
       "promoFile": "mahsanei-hashuk-97-promofull.xml.gz",
-      "error": "Live refresh failed; kept previous catalog. Request failed for https://laibcatalog.co.il/webapi/api/getfiles?edi=7290661400001: fetch failed (Connect Timeout Error (attempted address: laibcatalog.co.il:443, timeout: 10000ms))",
+      "error": "Live refresh failed; kept previous catalog. Request failed for https://laibcatalog.co.il/webapi/api/getfiles?edi=7290661400001: fetch failed (Client network socket disconnected before secure TLS connection was established)",
       "httpStatus": null,
       "syncedAt": "2026-12-24T05:37:12.366Z"
     },
@@ -49,7 +49,7 @@
       "promoCount": 1652,
       "priceFile": "carrefour-471-pricefull.xml.gz",
       "promoFile": "carrefour-471-promofull.xml.gz",
-      "error": "Live refresh failed; kept previous catalog. Request failed for https://prices.carrefour.co.il/: fetch failed (Connect Timeout Error (attempted address: prices.carrefour.co.il:443, timeout: 10000ms))",
+      "error": "Live refresh failed; kept previous catalog. Request failed for https://prices.carrefour.co.il/: fetch failed (Client network socket disconnected before secure TLS connection was established)",
       "httpStatus": null,
       "syncedAt": "2026-12-24T05:37:12.366Z"
     },
@@ -62,7 +62,7 @@
       "promoCount": 4129,
       "priceFile": "victory-97-pricefull.xml.gz",
       "promoFile": "victory-97-promofull.xml.gz",
-      "error": "Live refresh failed; kept previous catalog. Request failed for https://laibcatalog.co.il/webapi/api/getfiles?edi=7290696200003: fetch failed (Connect Timeout Error (attempted address: laibcatalog.co.il:443, timeout: 10000ms))",
+      "error": "Live refresh failed; kept previous catalog. Request failed for https://laibcatalog.co.il/webapi/api/getfiles?edi=7290696200003: fetch failed (Client network socket disconnected before secure TLS connection was established)",
       "httpStatus": null,
       "syncedAt": "2026-12-24T05:37:12.366Z"
     },
@@ -71,26 +71,26 @@
       "nameHe": "Wolt Market",
       "ok": true,
       "branchId": "016",
-      "itemCount": 5239,
-      "promoCount": 585,
-      "priceFile": "PriceFull7290058249350-000-016-20261225-000028.gz",
-      "promoFile": "PromoFull7290058249350-000-016-20261225-000059.gz",
+      "itemCount": 5233,
+      "promoCount": 591,
+      "priceFile": "PriceFull7290058249350-000-016-20261226-000015.gz",
+      "promoFile": "PromoFull7290058249350-000-016-20261226-000018.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-25T08:57:01.311Z"
+      "syncedAt": "2026-12-26T05:38:26.129Z"
     },
     {
       "storeId": "tiv-taam",
       "nameHe": "טיב טעם אונליין",
       "ok": true,
       "branchId": "502",
-      "itemCount": 15317,
-      "promoCount": 2208,
-      "priceFile": "PriceFull7290873255550-000-502-20261225-004008.gz",
-      "promoFile": "PromoFull7290873255550-000-502-20261225-004008.gz",
+      "itemCount": 15326,
+      "promoCount": 2206,
+      "priceFile": "PriceFull7290873255550-000-502-20261226-012250.gz",
+      "promoFile": "PromoFull7290873255550-000-502-20261226-012250.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-25T08:57:01.311Z"
+      "syncedAt": "2026-12-26T05:38:26.129Z"
     },
     {
       "storeId": "hatzi-hinam",
@@ -110,26 +110,26 @@
       "nameHe": "קשת טעמים אונליין",
       "ok": true,
       "branchId": "116",
-      "itemCount": 14385,
-      "promoCount": 2897,
-      "priceFile": "PriceFull7290785400000-001-116-20261225-001009.gz",
-      "promoFile": "PromoFull7290785400000-001-116-20261225-001325.gz",
+      "itemCount": 14380,
+      "promoCount": 2901,
+      "priceFile": "PriceFull7290785400000-001-116-20261226-001016.gz",
+      "promoFile": "PromoFull7290785400000-001-116-20261226-001333.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-25T08:57:01.311Z"
+      "syncedAt": "2026-12-26T05:38:26.129Z"
     },
     {
       "storeId": "yochananof",
       "nameHe": "יוחננוף",
       "ok": true,
       "branchId": "001",
-      "itemCount": 10632,
-      "promoCount": 2856,
-      "priceFile": "PriceFull7290803800003-000-001-20261225-004032.gz",
-      "promoFile": "PromoFull7290803800003-000-001-20261225-004032.gz",
+      "itemCount": 10634,
+      "promoCount": 1430,
+      "priceFile": "PriceFull7290803800003-000-001-20261226-004032.gz",
+      "promoFile": "PromoFull7290803800003-000-001-20261226-004032.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-25T08:57:01.311Z"
+      "syncedAt": "2026-12-26T05:38:26.129Z"
     }
   ]
 }
