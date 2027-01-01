@@ -1,18 +1,18 @@
 {
-  "syncedAt": "2026-12-31T09:20:01.143Z",
+  "syncedAt": "2027-01-01T05:45:27.945Z",
   "stores": [
     {
       "storeId": "shufersal",
       "nameHe": "שופרסל אונליין",
       "ok": true,
       "branchId": "413",
-      "itemCount": 15381,
-      "promoCount": 2251,
-      "priceFile": "PriceFull7290027600007-002-413-20261231-034000.gz",
-      "promoFile": "PromoFull7290027600007-002-413-20261231-034000.gz",
+      "itemCount": 15519,
+      "promoCount": 2253,
+      "priceFile": "PriceFull7290027600007-002-413-20270101-034000.gz",
+      "promoFile": "PromoFull7290027600007-002-413-20270101-034000.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-31T09:20:01.143Z"
+      "syncedAt": "2027-01-01T05:45:27.945Z"
     },
     {
       "storeId": "rami-levy",
@@ -32,13 +32,13 @@
       "nameHe": "מחסני השוק אונליין",
       "ok": true,
       "branchId": "97",
-      "itemCount": 12337,
-      "promoCount": 5931,
+      "itemCount": 12303,
+      "promoCount": 5993,
       "priceFile": "mahsanei-hashuk-97-pricefull.xml.gz",
       "promoFile": "mahsanei-hashuk-97-promofull.xml.gz",
-      "error": "Live refresh failed; kept previous catalog. Request failed for https://laibcatalog.co.il/webapi/api/getfiles?edi=7290661400001: fetch failed (Connect Timeout Error (attempted address: laibcatalog.co.il:443, timeout: 10000ms))",
-      "httpStatus": null,
-      "syncedAt": "2026-12-24T05:37:12.366Z"
+      "error": null,
+      "httpStatus": 200,
+      "syncedAt": "2027-01-01T05:45:27.945Z"
     },
     {
       "storeId": "carrefour",
@@ -46,90 +46,90 @@
       "ok": true,
       "branchId": "471",
       "itemCount": 9773,
-      "promoCount": 1652,
+      "promoCount": 1435,
       "priceFile": "carrefour-471-pricefull.xml.gz",
       "promoFile": "carrefour-471-promofull.xml.gz",
-      "error": "Live refresh failed; kept previous catalog. Request failed for https://prices.carrefour.co.il/: fetch failed (Connect Timeout Error (attempted address: prices.carrefour.co.il:443, timeout: 10000ms))",
-      "httpStatus": null,
-      "syncedAt": "2026-12-24T05:37:12.366Z"
+      "error": null,
+      "httpStatus": 200,
+      "syncedAt": "2027-01-01T05:45:27.945Z"
     },
     {
       "storeId": "victory",
       "nameHe": "ויקטורי אונליין",
       "ok": true,
       "branchId": "97",
-      "itemCount": 8808,
-      "promoCount": 4129,
+      "itemCount": 8811,
+      "promoCount": 4136,
       "priceFile": "victory-97-pricefull.xml.gz",
       "promoFile": "victory-97-promofull.xml.gz",
-      "error": "Live refresh failed; kept previous catalog. Request failed for https://laibcatalog.co.il/webapi/api/getfiles?edi=7290696200003: fetch failed (Connect Timeout Error (attempted address: laibcatalog.co.il:443, timeout: 10000ms))",
-      "httpStatus": null,
-      "syncedAt": "2026-12-24T05:37:12.366Z"
+      "error": null,
+      "httpStatus": 200,
+      "syncedAt": "2027-01-01T05:45:27.945Z"
     },
     {
       "storeId": "wolt",
       "nameHe": "Wolt Market",
       "ok": true,
       "branchId": "016",
-      "itemCount": 5224,
-      "promoCount": 606,
-      "priceFile": "PriceFull7290058249350-000-016-20261231-000051.gz",
-      "promoFile": "PromoFull7290058249350-000-016-20261231-000024.gz",
+      "itemCount": 5227,
+      "promoCount": 146,
+      "priceFile": "PriceFull7290058249350-000-016-20270101-000051.gz",
+      "promoFile": "PromoFull7290058249350-000-016-20270101-000025.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-31T09:20:01.143Z"
+      "syncedAt": "2027-01-01T05:45:27.945Z"
     },
     {
       "storeId": "tiv-taam",
       "nameHe": "טיב טעם אונליין",
       "ok": true,
       "branchId": "502",
-      "itemCount": 15406,
-      "promoCount": 2219,
-      "priceFile": "PriceFull7290873255550-000-502-20261231-004004.gz",
-      "promoFile": "PromoFull7290873255550-000-502-20261231-004004.gz",
+      "itemCount": 15414,
+      "promoCount": 2190,
+      "priceFile": "PriceFull7290873255550-000-502-20270101-004004.gz",
+      "promoFile": "PromoFull7290873255550-000-502-20270101-004004.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-31T09:20:01.143Z"
+      "syncedAt": "2027-01-01T05:45:27.945Z"
     },
     {
       "storeId": "hatzi-hinam",
       "nameHe": "חצי חינם אונליין",
       "ok": true,
       "branchId": "103",
-      "itemCount": 10020,
-      "promoCount": 900,
+      "itemCount": 10018,
+      "promoCount": 855,
       "priceFile": "hatzi-hinam-103-pricefull.xml.gz",
       "promoFile": "hatzi-hinam-103-promofull.xml.gz",
-      "error": "Live refresh failed; kept previous catalog. HTTP 403 for https://shop.hazi-hinam.co.il/Prices",
-      "httpStatus": 403,
-      "syncedAt": "2026-12-24T05:37:12.366Z"
+      "error": null,
+      "httpStatus": 200,
+      "syncedAt": "2027-01-01T05:45:27.945Z"
     },
     {
       "storeId": "keshet",
       "nameHe": "קשת טעמים אונליין",
       "ok": true,
       "branchId": "116",
-      "itemCount": 14289,
-      "promoCount": 2896,
-      "priceFile": "PriceFull7290785400000-001-116-20261231-001003.gz",
-      "promoFile": "PromoFull7290785400000-001-116-20261231-001314.gz",
+      "itemCount": 14307,
+      "promoCount": 2890,
+      "priceFile": "PriceFull7290785400000-001-116-20270101-001017.gz",
+      "promoFile": "PromoFull7290785400000-001-116-20270101-001154.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-31T09:20:01.143Z"
+      "syncedAt": "2027-01-01T05:45:27.945Z"
     },
     {
       "storeId": "yochananof",
       "nameHe": "יוחננוף",
       "ok": true,
       "branchId": "001",
-      "itemCount": 10636,
-      "promoCount": 1460,
-      "priceFile": "PriceFull7290803800003-000-001-20261231-004101.gz",
-      "promoFile": "PromoFull7290803800003-000-001-20261231-004101.gz",
+      "itemCount": 10637,
+      "promoCount": 1436,
+      "priceFile": "PriceFull7290803800003-000-001-20270101-004031.gz",
+      "promoFile": "PromoFull7290803800003-000-001-20270101-004031.gz",
       "error": null,
       "httpStatus": 200,
-      "syncedAt": "2026-12-31T09:20:01.143Z"
+      "syncedAt": "2027-01-01T05:45:27.945Z"
     }
   ]
 }
